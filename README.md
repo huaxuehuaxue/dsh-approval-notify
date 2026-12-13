@@ -5,7 +5,7 @@
 Agent 停下来等你时，弹一条 macOS 通知中心横幅：工具审批、ask_user_question 提问、会话跑完一轮、会话出错，四个时刻各一个开关；横幅可点击，点一下把 DSH 切到前台。
 
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
-![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.5-4B6BFB)
+![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.1-4B6BFB)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![CI](https://github.com/wphhyan/dsh-approval-notify/actions/workflows/ci.yml/badge.svg)
 
@@ -20,7 +20,7 @@ Agent 停下来等你时，弹一条 macOS 通知中心横幅：工具审批、a
 
 ## 安装
 
-需要 macOS 和 DSH `>=0.2.2-rc.5 <0.3.0`。
+需要 macOS 和 DSH `^0.3.0-rc.1`。
 
 ```sh
 dsh plugin --profile <profile> add github:wphhyan/dsh-approval-notify
@@ -50,7 +50,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 - **点击切回**关闭（或 helper 缺失）时，退回 `osascript display notification`：无需授权，但 macOS 会把横幅归到 **「脚本编辑器 / Script Editor」** 名下，且不能点击。这条通道始终保留，是兜底。
 - 两种通道都需要系统通知权限与未开启专注模式；被静音时都会静默丢弃。
 - **helper 会复制到稳定目录**：首次使用时复制到 `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` 并向 LaunchServices 注册，插件升级不会让旧横幅点不开；卸载插件后旧横幅仍会失效。
-- **点击只回到 DSH，不会跳到具体会话**：DSH 0.2.2-rc.5 的桌面端只处理 `dsh://open`，Web 客户端也没有会话级 URL 路由，所以没有可用的会话深链接。
+- **点击只回到 DSH，不会跳到具体会话**：当前 DSH 0.3.0-rc.1 的桌面端只处理 `dsh://open`，Web 客户端也没有会话级 URL 路由，所以没有可用的会话深链接。
 - 退出码 0 只代表通知服务**接受了请求**，不代表你看见了：专注模式、在系统设置里把「脚本编辑器」静音、锁屏，都会静默丢弃。插件如实写"已提交"，不假装"已送达"。
 - 仅 macOS。其他平台上工具会报告渠道不可用。
 - 在「完全访问」权限模式下永远不会触发审批提醒：它直接拒绝需要审批的操作，根本不存在要广播的请求。要验证这条通道，切到「只读」或「工作区写入」。

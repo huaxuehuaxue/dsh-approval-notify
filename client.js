@@ -330,7 +330,7 @@ window.__ModuleLoader__.load({
      * Notification settings page inside Settings → Plugins.
      * @param {object} props - slot props plus the lazy remote resolver and translator.
      */
-    function PageView({ remote, t, locale }) {
+    function PageView({ remote, t, locale, view: viewMode }) {
       const [view, setView] = useState(null)
       const [error, setError] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -387,6 +387,10 @@ window.__ModuleLoader__.load({
       const switchValue = entry => (entry.defaultOn === false
         ? values[entry.key] === true
         : values[entry.key] !== false)
+
+      if (viewMode === 'summary') {
+        return h('div', { style: styles.detail }, status === '' ? t('statusEmpty') : status)
+      }
 
       return h('div', { style: styles.wrap },
         h('div', { style: styles.card },
@@ -527,7 +531,19 @@ window.__ModuleLoader__.load({
             try { locale = ctx.locale } catch {}
           }
           if (locale !== undefined && typeof locale.register === 'function') {
-            const register = () => locale.register(NS, UI)
+            // 0.3.x keeps the untyped three-argument form for namespaces outside
+            // LocaleNamespaceMap; register both baseline locales explicitly.
+            const register = () => {
+              const disposers = [
+                locale.register(NS, 'zh', UI.zh),
+                locale.register(NS, 'en', UI.en),
+              ]
+              return () => {
+                for (const dispose of disposers) {
+                  try { dispose() } catch {}
+                }
+              }
+            }
             if (typeof ctx.effect === 'function') ctx.effect(register)
             else register()
             if (typeof locale.bind === 'function') {
@@ -567,13 +583,21 @@ window.__ModuleLoader__.load({
           }
         } catch {}
 
-        const Page = () => h(PageView, { remote, t, locale })
-        ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
-          name: 'settings.plugins.tab',
+        const Page = props => h(PageView, { ...props, remote, t, locale })
+
+        // DSH 0.3.x: the row's configure page on the Plugins page and a
+        // Settings navigation entry. Both receive the standard slot props.
+        ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
+          name: 'plugins.row.config',
+          key: '@wphhyan/dsh-approval-notify#approval-notify',
+        }, Page))
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
           id: 'approval-notify',
           order: 56,
-          label: t('tab'),
+          label: () => t('tab'),
         }, Page))
+
       },
     }
   },

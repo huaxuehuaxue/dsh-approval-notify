@@ -5,7 +5,7 @@
 Raises a macOS Notification Center banner at the four moments an agent stops and waits for you: a tool approval, an ask_user_question prompt, a finished turn, and a session error — one switch each, and clicking the banner brings DSH back to the front.
 
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
-![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.5-4B6BFB)
+![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.1-4B6BFB)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![CI](https://github.com/wphhyan/dsh-approval-notify/actions/workflows/ci.yml/badge.svg)
 
@@ -20,7 +20,7 @@ The approval and question events are Cordis waterfalls: the plugin listens, anno
 
 ## Install
 
-Requires macOS and DSH `>=0.2.2-rc.5 <0.3.0`.
+Requires macOS and DSH `^0.3.0-rc.1`.
 
 ```sh
 dsh plugin --profile <profile> add github:wphhyan/dsh-approval-notify
@@ -49,7 +49,7 @@ The market install is the same package: **Plugins → Discover**, search for `ds
 - **Scheduled runs stay quiet by default**: sessions created by `dsh-automation-session-*` (the scheduling plugin) do not raise finish or error reminders, so a broken one-minute task cannot fill the notification center; turn on **Also notify scheduled runs** when you want them.
 - With **clickable** off (or the helper missing), delivery falls back to `osascript display notification`: no permission prompt, but macOS attributes the banner to **Script Editor** (「脚本编辑器」) and it cannot be clicked. That channel stays as the safety net.
 - **The helper is copied to a stable directory**: the first run copies it to `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` and registers it with LaunchServices, so plugin upgrades cannot break older banners; removing the plugin still invalidates them.
-- **A click returns you to DSH, not to one Session**: DSH 0.2.2-rc.5's desktop app only handles `dsh://open`, and the web client has no Session URL routing, so there is no Session deep link to open.
+- **A click returns you to DSH, not to one Session**: DSH 0.3.0-rc.1's desktop app only handles `dsh://open`, and the web client has no Session URL routing, so there is no Session deep link to open.
 - Exit code 0 means the notification server **accepted the request**, not that you saw it. Focus modes, muting Script Editor in System Settings, or a locked screen drop it silently, so the plugin reports "submitted" instead of "seen".
 - macOS only. On other platforms the tool reports the channel as unavailable.
 - Approval reminders never appear under the `full-access` preset: it rejects approval-requiring calls outright, so no request exists to announce. Switch to read-only or workspace-write to exercise that channel.

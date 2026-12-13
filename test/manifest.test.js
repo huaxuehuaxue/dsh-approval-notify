@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url'
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
+test('declares the DSH 0.3 runtime it was migrated for', () => {
+  assert.match(manifest.engines?.dsh ?? '', /0\.3\.0-rc\.1/)
+})
+
 test('declares a bundle patch and a web client half', () => {
   assert.equal(manifest.dsh?.bundle?.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh?.client?.platform, 'web')
