@@ -882,7 +882,8 @@ export function apply(ctx, config) {
     finishTimer = undefined
   })
 
-  ctx.on('loader/volatile-update', () => schedule('switch'))
+  // DSH 0.3.x reports config changes through the settings document event;
+  // the old loader/volatile-update event no longer exists.
   ctx.on('settings/document-updated', ns => {
     if (typeof ns === 'string' && ns !== 'approval-notify') return
     schedule('settings')
