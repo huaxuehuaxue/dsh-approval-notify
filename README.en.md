@@ -39,7 +39,7 @@ The market install is the same package: **Plugins → Discover**, search for `ds
 - **Clickable banners.** A ~600 KB `DSH Notify` helper app ships with the plugin (source in `helper/`, reproducible build script) and posts the banner from its own identity: clicking it brings the DSH desktop app to the front (using the app's own `dsh://open` when it is not running), or opens the page when only `dsh web` runs. The notification permission is requested only by the settings page's request button.
 - **Banner with the tone attached.** `display notification … sound name` / `--sound` hands both to the system, so the tone is never truncated by a plugin-side timeout and Focus/mute rules apply exactly as they do for any other app: approval Glass, question Ping, finish Tink, error Basso.
 - **Quiet when it should be.** Finish reminders offer three policies (do not skip / skip while DSH is frontmost / only when away); away mode uses the system idle time with a configurable threshold, which is more accurate when the GUI runs in a browser; one finish reminder per session per 5 s; sessions that finish within a 4 s window are merged into one banner (subtitle "N sessions", counters still add up per session); error reminders are limited to one per 5 minutes, so an automation that fails every minute cannot fill the notification center; the same `callId` is announced once per 3 s.
-- **Settings page** under **Settings → 审批提醒** (or the plugin's configuration from **Settings → Plugins**): nine switches (master, approval, question, finish, error, sound, simplified content, clickable, also notify scheduled runs), plus a three-way finish-reminder policy (do not skip / skip while DSH is frontmost / only when away) and four thresholds (idle seconds, finish merge window, per-session error interval, error cap per 10 minutes), four counters, the last event, and five buttons — **Request notification permission**, **Send test notification**, **Self-check**, **Open system notification settings**, **Refresh**.
+- **Settings page** under **Settings → Approval notifications** (or the plugin's configuration from **Settings → Plugins**): nine switches (master, approval, question, finish, error, sound, simplified content, clickable, also notify scheduled runs), plus a three-way finish-reminder policy (do not skip / skip while DSH is frontmost / only when away) and five thresholds (idle seconds, finish merge window, per-session error interval, global error window, max error reminders per window), four counters, the last event, and six buttons — **Request notification permission**, **Send test notification**, **Self-check**, **Open system notification settings**, **Refresh**, **Reset counters**.
 - **A tool for your agent**: `dsh_approval_notify` with `status`, `test`, and `diagnose`; the old `approval_notify` name stays as an alias so existing prompts keep working.
 - **Copy follows the UI language**: the settings page registers Chinese and English dictionaries with the DSH locale service and switches live; the Host picks its notification, status and tool text from the `clientLocale` the page writes (Chinese for Chinese, English otherwise).
 
@@ -57,7 +57,7 @@ The market install is the same package: **Plugins → Discover**, search for `ds
 
 ## Troubleshooting
 
-1. **Settings → Plugins → 审批提醒 → Request notification permission** (once; it shows the single system dialog), then **Send test notification**. If a banner appears, the channel works.
+1. **Settings → Approval notifications → Request notification permission** (or from **Settings → Plugins**; once — it shows the single system dialog), then **Send test notification**. If a banner appears, the channel works.
 2. **Self-check** also reports the frontmost app and the tone result.
 3. **Open system notification settings** jumps to the macOS pane; check that **DSH Notify** (or **Script Editor** for the fallback channel) is allowed and that a Focus mode is not on.
 4. Check `~/.dsh/profiles/<profile>/plugin-data/dsh-approval-notify/debug.log` for `notify(...)` lines, and `state.json` for the counters.
@@ -66,7 +66,7 @@ The market install is the same package: **Plugins → Discover**, search for `ds
 
 - `lib/notify.js` — starts `helper/DSHNotify.app` first (clickable, handles the click), falls back to AppleScript + `osascript`, and to `afplay` when the scripted request is rejected.
 - `helper/dsh-notify.m` — about 200 lines of Objective-C: deliver through `UNUserNotificationCenter`, keep a run loop alive for the click, then activate `com.deepseek.dsh` or open the web GUI URL; `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
-- `lib/system.js` — frontmost app through `lsappinfo` (1 s cache), opening the notification settings pane.
+- `lib/system.js` — non-blocking async frontmost-app and idle probes through `lsappinfo` / `ioreg` (5 s cache), plus opening the notification settings pane.
 - `lib/state.js` — atomic counters and last event under `plugin-data`, tolerating an older state document.
 - `client.js` — the settings page, reading and writing this plugin's settings namespace through `ctx.remote.settings`.
 
@@ -79,7 +79,7 @@ npm test        # node:test: pure functions, state document, manifest, helper
 
 `helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`.
 
-Helper modes: `--status` prints the notification authorization (0 not determined, 1 denied, 2 allowed), `--request` asks once, `--activate-now --focus-url dsh://open` only focuses the window, and a no-argument launch behaves like clicking an older banner. The web GUI URL travels in the `DSH_NOTIFY_URL` environment variable, never in the process arguments.
+Helper modes: `--status` prints the notification authorization (0 not determined, 1 denied, 2 allowed), `--request` asks once, `--activate-now --focus-url dsh://open` only focuses the window, and a no-argument launch behaves like clicking an older banner. The web GUI URL travels through a `0600` temp file (`--url-file`, deleted immediately after read; `DSH_NOTIFY_URL` remains supported for manual debugging), never in the process arguments.
 
 ## License
 

@@ -1,0 +1,165 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
+const clientSource = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+const indexSource = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+
+function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', initialClientLocale = 'en' } = {}) {
+  let registeredModule = null
+  const registeredDictionaries = {}
+  const registeredSlots = []
+  const remoteUpdates = []
+
+  const h = (type, props, ...children) => ({ type, props: props ?? {}, children })
+  const reactStub = {
+    createElement: h,
+    useCallback: fn => fn,
+    useEffect: () => undefined,
+    useRef: initial => ({ current: initial }),
+    useState: initial => [initial, () => {}],
+  }
+
+  const sandbox = {
+    window: {
+      __ModuleLoader__: {
+        load(definition) {
+          registeredModule = definition
+        },
+      },
+    },
+    document: {
+      documentElement: { lang: documentLang },
+    },
+    navigator: {
+      language: navigatorLanguage,
+    },
+  }
+  vm.runInNewContext(clientSource, sandbox, { filename: 'client.js' })
+  assert.ok(registeredModule, 'client.js must call window.__ModuleLoader__.load')
+
+  const plugin = registeredModule.factory(id => {
+    if (id === 'react') return reactStub
+    throw new Error(`Unexpected require: ${id}`)
+  })
+
+  const remoteService = {
+    settings: {
+      async describe() {
+        return {
+          namespaces: [{ ns: 'approval-notify', value: { clientLocale: initialClientLocale } }],
+        }
+      },
+      async update(ns, patch) {
+        remoteUpdates.push({ ns, patch })
+      },
+    },
+  }
+
+  const localeService = {
+    register(ns, lang, dict) {
+      registeredDictionaries[lang] = dict
+      return () => {}
+    },
+    bind(ns) {
+      return key => registeredDictionaries.zh?.[key] ?? key
+    },
+    subscribe() {
+      return () => {}
+    },
+  }
+
+  const ctx = {
+    get(name) {
+      if (name === 'remote') return remoteService
+      if (name === 'locale') return localeService
+      return undefined
+    },
+    effect(fn) {
+      fn()
+    },
+    slots: {
+      inject(_name, factory) {
+        factory()
+      },
+      register(meta, component) {
+        registeredSlots.push({ meta, component })
+        return () => {}
+      },
+    },
+  }
+
+  plugin.apply(ctx)
+  return { registeredDictionaries, registeredSlots, remoteUpdates }
+}
+
+function collectElements(node, out = []) {
+  if (node === null || node === undefined || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const item of node) collectElements(item, out)
+    return out
+  }
+  out.push(node)
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) collectElements(child, out)
+  }
+  return out
+}
+
+test('client.js registers aligned zh/en dictionaries with non-empty strings', () => {
+  const { registeredDictionaries } = loadClientPlugin()
+  const zhKeys = Object.keys(registeredDictionaries.zh ?? {}).sort()
+  const enKeys = Object.keys(registeredDictionaries.en ?? {}).sort()
+  assert.ok(zhKeys.length > 0)
+  assert.deepEqual(enKeys, zhKeys)
+  for (const lang of ['zh', 'en']) {
+    for (const [key, value] of Object.entries(registeredDictionaries[lang])) {
+      assert.equal(typeof value, 'string', `${lang}.${key} must be a string`)
+      assert.ok(value.length > 0, `${lang}.${key} must not be empty`)
+    }
+  }
+})
+
+test('client.js switch defaults match index.js Config defaults', () => {
+  const configDefaults = {}
+  for (const match of indexSource.matchAll(/(\w+):\s*z\.boolean\(\)\.default\((true|false)\)/g)) {
+    configDefaults[match[1]] = match[2] === 'true'
+  }
+
+  const { registeredSlots } = loadClientPlugin()
+  const settingsSlot = registeredSlots.find(entry => entry.meta.name === 'settings.section')
+  assert.ok(settingsSlot, 'settings.section slot must be registered')
+
+  const tree = settingsSlot.component({ view: 'full' })
+  // Expand Page element into PageView element
+  const pageViewTree = tree.type(tree.props)
+  const elements = collectElements(pageViewTree)
+  const switchElements = elements.filter(el => typeof el.type === 'function' && el.type.name === 'Switch')
+
+  assert.ok(switchElements.length >= 9, 'expected all configured switches to render')
+  for (const sw of switchElements) {
+    const key = sw.props.key
+    assert.ok(key in configDefaults, `Config missing boolean default for switch ${key}`)
+    assert.equal(sw.props.value, configDefaults[key], `Switch ${key} default must match Config`)
+  }
+})
+
+test('client.js falls back to navigator.language when document.documentElement.lang is empty', async () => {
+  const { remoteUpdates } = loadClientPlugin({
+    documentLang: '',
+    navigatorLanguage: 'zh-CN',
+    initialClientLocale: 'en',
+  })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(JSON.parse(JSON.stringify(remoteUpdates)), [
+    { ns: 'approval-notify', patch: { clientLocale: 'zh' } },
+  ])
+})
+
+test('client.js accesses remote via ctx.get before falling back to ctx.remote', () => {
+  assert.match(clientSource, /ctx\.get\('remote'\)/)
+})

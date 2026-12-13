@@ -27,6 +27,7 @@ test('ships every runtime file the manifest references', () => {
     'lib/messages.js',
     'lib/finish.js',
     'lib/session.js',
+    'lib/error-policy.js',
     'helper/dsh-notify.m',
     'locale/zh.json',
     'locale/en.json',

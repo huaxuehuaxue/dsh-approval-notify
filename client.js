@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useState } = React
+    const { useCallback, useEffect, useRef, useState } = React
 
     /** Profile entry id of this plugin, the settings namespace. */
     const NS = 'approval-notify'
@@ -119,7 +119,10 @@ window.__ModuleLoader__.load({
         buttonDiagnose: '自检',
         buttonSettings: '打开系统通知设置',
         buttonRefresh: '刷新',
+        buttonReset: '清零计数',
         labelFinishQuiet: '完成提醒策略',
+        labelFinishQuietMode: '静音条件',
+        finishQuietHint: '控制「回合完成」何时静音：不跳过、DSH 在前台时跳过，或离开键盘满空闲阈值才提醒。审批、提问和出错不受影响。',
         quietOff: '不跳过',
         quietFocused: 'DSH 在前台时跳过',
         quietIdle: '离开键盘时才提醒',
@@ -130,7 +133,9 @@ window.__ModuleLoader__.load({
         finishCoalesceHint: '这段时间内结束的多个会话会合并成一条横幅。',
         errorQuietLabel: '同会话出错间隔（分钟）',
         errorQuietHint: '同一个会话在这段时间内最多一条出错提醒。',
-        errorMaxLabel: '10 分钟内最多出错提醒',
+        errorWindowLabel: '全局出错窗口（分钟）',
+        errorWindowHint: '统计全局出错上限的时间窗口。',
+        errorMaxLabel: '全局窗口内最多出错提醒',
         errorMaxHint: '全局上限，防止坏任务刷屏。',
         hintBanner: '点击切回开启时，横幅在系统里显示为「DSH Notify」；授权只在点「请求通知授权」时请求，通知不会再自己弹授权框。关闭或未授权时显示为「脚本编辑器 / Script Editor」，不能点击。收不到时先看系统设置 → 通知里对应的应用是否被静音，再看是否开着专注模式。',
         hintMasterOff: '总开关关着：下面的事件开关保存了也不会发通知。',
@@ -151,10 +156,6 @@ window.__ModuleLoader__.load({
         switchErrorsHint: '会话出错、回合异常结束时提醒。',
         switchSoundName: '提示音',
         switchSoundHint: '提示音随横幅交给系统播放：审批 Glass、提问 Ping、完成 Tink、出错 Basso。',
-        switchFocusedName: 'DSH 在前台时不发完成提醒',
-        switchFocusedHint: '你正看着 DSH 时，「完成」提醒会被跳过；审批与提问不受影响。',
-        switchIdleName: '只在离开键盘时提醒',
-        switchIdleHint: '改用系统空闲时间：空闲满 60 秒才发「完成」提醒。浏览器打开 GUI 时比「DSH 在前台」更准确，开启后替代上面的前台跳过。',
         switchClickableName: '点击横幅切回 DSH',
         switchClickableHint: '横幅由自带的 DSH Notify 小应用发送，点击即把 DSH 切到前台。需要一次通知授权：点页面下方的「请求通知授权」显式发起，通知本身永远不会弹授权框；没授权时自动走兼容通道。',
         switchRedactName: '通知内容从简',
@@ -175,7 +176,10 @@ window.__ModuleLoader__.load({
         buttonDiagnose: 'Self-check',
         buttonSettings: 'Open system notification settings',
         buttonRefresh: 'Refresh',
+        buttonReset: 'Reset counters',
         labelFinishQuiet: 'Finish reminder policy',
+        labelFinishQuietMode: 'Quiet policy',
+        finishQuietHint: 'Controls when turn-finished reminders stay quiet: never skip, skip while DSH is frontmost, or wait until you have been idle. Approvals, questions and errors are unaffected.',
         quietOff: 'Do not skip',
         quietFocused: 'Skip while DSH is frontmost',
         quietIdle: 'Only remind me when I am away',
@@ -186,7 +190,9 @@ window.__ModuleLoader__.load({
         finishCoalesceHint: 'Sessions finishing within this window are merged into one banner.',
         errorQuietLabel: 'Error interval per session (minutes)',
         errorQuietHint: 'At most one error reminder per session within this period.',
-        errorMaxLabel: 'Max error reminders per 10 minutes',
+        errorWindowLabel: 'Global error window (minutes)',
+        errorWindowHint: 'Time window used for the global error reminder cap.',
+        errorMaxLabel: 'Max error reminders per window',
         errorMaxHint: 'A global cap so a broken task cannot flood the notification center.',
         hintBanner: 'With click-to-focus on, the banner is shown as "DSH Notify"; permission is requested only by Request notification permission, and a notification never opens an authorization dialog by itself. Off — or unauthorized — falls back to Script Editor, which cannot be clicked. If nothing appears, check the matching app in System Settings → Notifications and any Focus mode.',
         hintMasterOff: 'The master switch is off: event switches save, but nothing is sent.',
@@ -207,10 +213,6 @@ window.__ModuleLoader__.load({
         switchErrorsHint: 'Raised when a session or turn fails.',
         switchSoundName: 'Alert tone',
         switchSoundHint: 'The system plays the tone with the banner: approval Glass, question Ping, finish Tink, error Basso.',
-        switchFocusedName: 'Skip finish reminders while DSH is frontmost',
-        switchFocusedHint: 'Finish reminders are skipped while you are looking at DSH; approvals and questions are unaffected.',
-        switchIdleName: 'Only remind me when I am away',
-        switchIdleHint: 'Uses the system idle time: finish reminders need 60s of keyboard/mouse inactivity. More accurate than the frontmost check when the GUI runs in a browser; this replaces the check above.',
         switchClickableName: 'Click a banner to return to DSH',
         switchClickableHint: 'The bundled DSH Notify helper posts the banner; clicking it brings DSH forward. It needs a notification permission once — request it explicitly with Request notification permission; a notification never opens that dialog itself. Unauthorized falls back to the compatible channel.',
         switchRedactName: 'Simplified notification content',
@@ -230,7 +232,7 @@ window.__ModuleLoader__.load({
       { key: 'sound', nameKey: 'switchSoundName', hintKey: 'switchSoundHint' },
       { key: 'redactDetails', nameKey: 'switchRedactName', hintKey: 'switchRedactHint', defaultOn: false },
       { key: 'clickable', nameKey: 'switchClickableName', hintKey: 'switchClickableHint' },
-      { key: 'scheduled', nameKey: 'switchScheduledName', hintKey: 'switchScheduledHint' },
+      { key: 'scheduled', nameKey: 'switchScheduledName', hintKey: 'switchScheduledHint', defaultOn: false },
     ]
 
     /** Fill `{name}` placeholders in one translated template. */
@@ -317,17 +319,31 @@ window.__ModuleLoader__.load({
           value: draft,
           disabled,
           onChange: event => setDraft(event.target.value),
+          onKeyDown: event => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+          },
           onBlur: () => {
+            if (draft.trim() === '') {
+              setDraft(String(value))
+              return
+            }
             const number = Number(draft)
-            if (Number.isFinite(number)) void onCommit(number)
-            else setDraft(String(value))
+            if (!Number.isFinite(number)) {
+              setDraft(String(value))
+              return
+            }
+            const clamped = Math.min(max, Math.max(min, Math.round(number)))
+            setDraft(String(clamped))
+            if (clamped !== value) void onCommit(clamped)
           },
         }),
       )
     }
 
+    const ACTION_KEYS = ['authorizeNow', 'testNow', 'diagnoseNow', 'openSettingsNow', 'resetCountersNow']
+
     /**
-     * Notification settings page inside Settings → Plugins.
+     * Notification settings page under Settings → Approval notifications (and Plugins row config).
      * @param {object} props - slot props plus the lazy remote resolver and translator.
      */
     function PageView({ remote, t, locale, view: viewMode }) {
@@ -335,6 +351,9 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState(null)
       const [busy, setBusy] = useState(false)
       const [, setLocaleRevision] = useState(0)
+      const mountedRef = useRef(true)
+
+      useEffect(() => () => { mountedRef.current = false }, [])
 
       // `bind()` reads the active locale at call time, but React needs a
       // subscription to re-render the mounted page when the user switches
@@ -345,7 +364,18 @@ window.__ModuleLoader__.load({
       }, [locale])
 
       const load = useCallback(
-        createLoader(remote, next => { setView(next); setError(null) }, message => setError(message), t),
+        createLoader(
+          remote,
+          next => {
+            if (!mountedRef.current) return
+            setView(next)
+            setError(null)
+          },
+          message => {
+            if (mountedRef.current) setError(message)
+          },
+          t,
+        ),
         [remote, t],
       )
 
@@ -358,22 +388,66 @@ window.__ModuleLoader__.load({
         try {
           settings = remote()?.settings
         } catch (caught) {
-          setError(String(caught?.message ?? caught))
+          if (mountedRef.current) setError(String(caught?.message ?? caught))
           return
         }
         if (settings === undefined || typeof settings.update !== 'function') {
-          setError(t('errorNoRemote'))
+          if (mountedRef.current) setError(t('errorNoRemote'))
           return
         }
+        const triggered = ACTION_KEYS.filter(key => patch[key] === true)
         setBusy(true)
         try {
           await settings.update(NS, patch)
-          await new Promise(resolve => setTimeout(resolve, 1400))
-          await load()
+          if (triggered.length > 0 && typeof settings.describe === 'function') {
+            const deadline = Date.now() + (patch.authorizeNow === true ? 12000 : 6000)
+            let latestView = null
+            while (mountedRef.current && Date.now() < deadline) {
+              await new Promise(resolve => setTimeout(resolve, 400))
+              if (!mountedRef.current) return
+              const described = await settings.describe()
+              const nextView = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
+              if (nextView !== undefined) {
+                latestView = nextView
+                if (triggered.every(key => nextView.value?.[key] !== true)) break
+              }
+            }
+            if (!mountedRef.current) return
+            if (latestView !== null) {
+              setView(latestView)
+              setError(null)
+            } else {
+              await load()
+            }
+          } else {
+            await new Promise(resolve => setTimeout(resolve, 350))
+            if (!mountedRef.current) return
+            if (typeof settings.describe === 'function') {
+              const described = await settings.describe()
+              let nextView = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
+              const patchedEntries = Object.entries(patch)
+              if (nextView !== undefined && patchedEntries.some(([key, value]) => nextView.value?.[key] !== value)) {
+                await new Promise(resolve => setTimeout(resolve, 500))
+                if (!mountedRef.current) return
+                const retried = await settings.describe()
+                const retriedView = (retried?.namespaces ?? []).find(entry => entry?.ns === NS)
+                if (retriedView !== undefined) nextView = retriedView
+              }
+              if (!mountedRef.current) return
+              if (nextView !== undefined) {
+                setView(nextView)
+                setError(null)
+              } else {
+                await load()
+              }
+            } else {
+              await load()
+            }
+          }
         } catch (caught) {
-          setError(fill(t('errorWrite'), { reason: caught?.message ?? caught }))
+          if (mountedRef.current) setError(fill(t('errorWrite'), { reason: caught?.message ?? caught }))
         } finally {
-          setBusy(false)
+          if (mountedRef.current) setBusy(false)
         }
       }
 
@@ -424,6 +498,11 @@ window.__ModuleLoader__.load({
             disabled: busy,
             onClick: () => void load(),
           }, t('buttonRefresh')),
+          h('button', {
+            style: busy ? { ...styles.button, ...styles.busy } : styles.button,
+            disabled: busy,
+            onClick: () => void write({ resetCountersNow: true }),
+          }, t('buttonReset')),
         ),
         h('div', { style: styles.card },
           h('div', { style: styles.label }, t('labelMoments')),
@@ -441,8 +520,8 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.label }, t('labelFinishQuiet')),
           h('div', { style: styles.fieldRow },
             h('div', { style: styles.fieldText },
-              h('div', { style: styles.name }, t('labelFinishQuiet')),
-              h('div', { style: styles.hint }, t('quietIdle')),
+              h('div', { style: styles.name }, t('labelFinishQuietMode')),
+              h('div', { style: styles.hint }, t('finishQuietHint')),
             ),
             h('select', {
               style: styles.select,
@@ -484,6 +563,15 @@ window.__ModuleLoader__.load({
             max: 60,
             disabled: busy,
             onCommit: value => void write({ errorSessionQuietMinutes: value }),
+          }),
+          h(NumberField, {
+            label: t('errorWindowLabel'),
+            hint: t('errorWindowHint'),
+            value: Number(values.errorGlobalWindowMinutes ?? 10),
+            min: 1,
+            max: 120,
+            disabled: busy,
+            onCommit: value => void write({ errorGlobalWindowMinutes: value }),
           }),
           h(NumberField, {
             label: t('errorMaxLabel'),
@@ -562,7 +650,14 @@ window.__ModuleLoader__.load({
             const settings = remote()?.settings
             if (settings === undefined || typeof settings.describe !== 'function'
               || typeof settings.update !== 'function') return
-            const language = String(document.documentElement?.lang ?? navigator.language ?? '')
+            const language = String(
+              locale?.current
+              || locale?.locale
+              || (typeof locale?.getLocale === 'function' ? locale.getLocale() : '')
+              || (typeof document !== 'undefined' ? document.documentElement?.lang : '')
+              || (typeof navigator !== 'undefined' ? navigator.language : '')
+              || '',
+            )
             const next = language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
             const described = await settings.describe()
             const current = (described?.namespaces ?? []).find(entry => entry?.ns === NS)?.value?.clientLocale

@@ -35,6 +35,7 @@ jobs:
             'lib/messages.js',
             'lib/finish.js',
             'lib/session.js',
+            'lib/error-policy.js',
             'cordis.patch.yml',
             'icon.svg',
             'locale/zh.json',
@@ -64,9 +65,23 @@ jobs:
       - name: Verify signature and version
         run: |
           codesign -dv --verbose=2 helper/DSHNotify.app
+          archs="$(lipo -archs helper/DSHNotify.app/Contents/MacOS/dsh-notify)"
+          echo "archs=$archs"
+          echo "$archs" | grep -q arm64
+          echo "$archs" | grep -q x86_64
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' helper/DSHNotify.app/Contents/Info.plist)" = "$(node -p "require('./package.json').version")"
       - name: Smoke-test the helper status command
         run: |
           set +e
-          helper/DSHNotify.app/Contents/MacOS/dsh-notify --status
-          echo "status exit=$?"
+          status="$(helper/DSHNotify.app/Contents/MacOS/dsh-notify --status)"
+          code=$?
+          set -e
+          echo "status=$status exit=$code"
+          if [ "$code" -eq 0 ]; then
+            echo "$status" | grep -Eq '^[0-4]$'
+          elif [ "$code" -eq 1 ]; then
+            test "$status" = "-1"
+          else
+            echo "unexpected helper exit code: $code"
+            exit 1
+          fi

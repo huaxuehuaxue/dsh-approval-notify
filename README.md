@@ -39,7 +39,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 - **横幅可点击**：插件自带一个约 600 KB 的 `DSH Notify` 小应用（源码在 `helper/`，构建脚本可复现），从它自己的身份发送横幅；点一下横幅就把 DSH 切到前台（DSH 没在运行时用官方 `dsh://open` 拉起），只有 `dsh web` 在跑时则打开页面。授权只在设置页点「请求通知授权」时请求一次。
 - **提示音跟着横幅走**：`display notification … sound name` / `--sound` 把横幅和声音一起交给系统，提示音不会被插件侧的超时掐断，专注模式与静音照常生效。审批 Glass、提问 Ping、完成 Tink、出错 Basso。
 - **该安静时安静**：完成提醒支持三档策略（不跳过 / DSH 前台时跳过 / 离开键盘才提醒）；空闲模式使用系统空闲时间，阈值可调，浏览器打开 GUI 时更准；同一会话 5 秒内只有一条完成提醒；多个会话在 4 秒内同时结束会合并成一条（副标题「N 个会话」，计数按会话数累计）；「出错」5 分钟最多一条，每分钟都失败的定时任务刷不爆通知中心；同一 `callId` 3 秒内只提醒一次。
-- **设置页**在 **设置 → 审批提醒**（也可在 **设置 → 插件** 里打开本插件的配置页）：九个开关（总开关、审批、提问、完成、出错、提示音、通知内容从简、点击切回、定时任务也提醒），外加「完成提醒策略」（不跳过 / DSH 前台时跳过 / 离开键盘才提醒）和四个阈值输入（空闲秒数、完成合并窗口、同会话出错间隔、10 分钟内出错上限）、四类计数、最近一次事件，以及五个按钮——**请求通知授权**、**发送测试通知**、**自检**、**打开系统通知设置**、**刷新**。
+- **设置页**在 **设置 → 审批提醒**（也可在 **设置 → 插件** 里打开本插件的配置页）：九个开关（总开关、审批、提问、完成、出错、提示音、通知内容从简、点击切回、定时任务也提醒），外加「完成提醒策略」（不跳过 / DSH 前台时跳过 / 离开键盘才提醒）和五个阈值输入（空闲秒数、完成合并窗口、同会话出错间隔、全局出错窗口、全局窗口内出错上限）、四类计数、最近一次事件，以及六个按钮——**请求通知授权**、**发送测试通知**、**自检**、**打开系统通知设置**、**刷新**、**清零计数**。
 - **给 Agent 的工具**：`dsh_approval_notify`，支持 `status`、`test`、`diagnose`；旧名 `approval_notify` 保留为别名，已有提示词不用改。
 - **文案跟随界面语言**：设置页通过 DSH 的 locale 服务注册中英文字典，切换语言即时生效；Host 侧从页面写入的 `clientLocale` 选择通知、状态行与工具输出的语言（中文用中文，其他语言用英文）。
 
@@ -58,7 +58,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ## 排错
 
-1. **设置 → 插件 → 审批提醒 → 请求通知授权**（只有第一次需要，会弹一次系统授权框）；然后 **发送测试通知**：有横幅说明通道可用。
+1. **设置 → 审批提醒 → 请求通知授权**（也可从 **设置 → 插件** 进入；只有第一次需要，会弹一次系统授权框）；然后 **发送测试通知**：有横幅说明通道可用。
 2. **自检**会额外报告前台应用与提示音结果。
 3. **打开系统通知设置**跳到 macOS 面板，确认「DSH Notify」（或兼容通道的「脚本编辑器」）未被静音、没开专注模式。
 4. 看 `~/.dsh/profiles/<profile>/plugin-data/dsh-approval-notify/debug.log` 里的 `notify(...)` 行，以及 `state.json` 的计数。
@@ -67,7 +67,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 - `lib/notify.js` —— 优先启动 `helper/DSHNotify.app`（可点击、能处理点击切回），失败或关闭时退回 AppleScript + `osascript`，脚本被拒时用 `afplay` 兜底。
 - `helper/dsh-notify.m` —— 约 200 行 Objective-C：用 `UNUserNotificationCenter` 投递、保持 run loop 等待点击、点击后激活 `com.deepseek.dsh` 或打开 Web GUI；`helper/build.sh` 用 clang 编译 universal（arm64 + x86_64）并 ad-hoc 签名。
-- `lib/system.js` —— 用 `lsappinfo` 判断前台应用（1 秒缓存）、打开系统通知面板。
+- `lib/system.js` —— 用异步 `lsappinfo` / `ioreg` 探测前台应用与系统空闲时间（5 秒缓存）、打开系统通知面板。
 - `lib/state.js` —— `plugin-data` 下的原子计数与最近事件，兼容旧版状态文档。
 - `client.js` —— 设置页，通过 `ctx.remote.settings` 读写本插件的设置命名空间。
 
@@ -80,7 +80,7 @@ npm test        # node:test：纯函数、状态文档、清单与 helper 校验
 
 `helper/build.sh` 用 clang 重新编译 universal 的 `DSH Notify`（需要 macOS 与 Xcode 命令行工具），并把 `package.json` 版本写进 helper 的 `CFBundleShortVersionString`。CI 在 Ubuntu 上跑语法检查、单元测试与 `npm pack` 发布文件清单校验，另有一个 macOS job 负责构建 helper、校验签名/版本并冒烟测试 `--status`。
 
-helper 的调试模式：`--status` 打印通知授权状态（0 未决定 / 1 拒绝 / 2 允许），`--request` 请求一次授权，`--activate-now --focus-url dsh://open` 只做窗口聚焦，无参数启动等同于点击一条过期通知；投递时 Web GUI 地址通过环境变量 `DSH_NOTIFY_URL` 传入，不出现在进程参数里。
+helper 的调试模式：`--status` 打印通知授权状态（0 未决定 / 1 拒绝 / 2 允许），`--request` 请求一次授权，`--activate-now --focus-url dsh://open` 只做窗口聚焦，无参数启动等同于点击一条过期通知；投递时 Web GUI 地址通过 `0600` 临时文件（`--url-file`，helper 读取后立即删除；手动调试也可使用 `DSH_NOTIFY_URL`）传入，不出现在进程参数里。
 
 ## 许可
 

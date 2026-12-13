@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CLIENT_DICTIONARIES, fmt, texts } from '../lib/messages.js'
+import { fmt, texts } from '../lib/messages.js'
 
 test('fmt fills named placeholders and leaves unknown ones alone', () => {
   assert.equal(fmt('a {b} c', { b: 1 }), 'a 1 c')
@@ -24,14 +24,17 @@ test('every message is non-empty in both languages', () => {
   }
 })
 
-test('client dictionaries stay aligned across languages', () => {
-  const zh = Object.keys(CLIENT_DICTIONARIES.zh).sort()
-  const en = Object.keys(CLIENT_DICTIONARIES.en).sort()
-  assert.deepEqual(en, zh)
+test('error skip templates interpolate minutes and max in both languages', () => {
   for (const language of ['zh', 'en']) {
-    for (const [key, value] of Object.entries(CLIENT_DICTIONARIES[language])) {
-      assert.ok(typeof value === 'string' && value.length > 0, `${language}.${key}`)
-    }
+    const t = texts(language)
+    const sessionMsg = fmt(t.skipSessionError, { minutes: 7 })
+    const capMsg = fmt(t.skipErrorCap, { minutes: 15, max: 4 })
+    assert.ok(sessionMsg.includes('7'))
+    assert.ok(!sessionMsg.includes('{minutes}'))
+    assert.ok(capMsg.includes('15'))
+    assert.ok(capMsg.includes('4'))
+    assert.ok(!capMsg.includes('{minutes}'))
+    assert.ok(!capMsg.includes('{max}'))
   }
 })
 

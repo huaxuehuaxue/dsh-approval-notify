@@ -37,19 +37,36 @@ static NSString *const kDefaultBundleId = @"com.deepseek.dsh";
 @implementation DSHNotifyDelegate
 
 - (void)activateTarget {
+  BOOL running = NO;
   if ([self.bundleId length] > 0) {
     NSArray<NSRunningApplication *> *apps =
         [NSRunningApplication runningApplicationsWithBundleIdentifier:self.bundleId];
     for (NSRunningApplication *app in apps) {
-      if ([app activateWithOptions:NSApplicationActivateIgnoringOtherApps]) return;
+      BOOL activated = NO;
+      if (@available(macOS 14.0, *)) {
+        [NSApp yieldActivationToApplication:app];
+        activated = [app activateWithOptions:0];
+      } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        activated = [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+#pragma clang diagnostic pop
+      }
+      if (activated) {
+        running = YES;
+        break;
+      }
     }
   }
   // The desktop app's own URL handler restores, focuses and (if needed) launches
-  // the window, which is more reliable than activating a bundle that is not running.
+  // the window, so invoke it even when the process is running in case the window
+  // was minimized or closed.
+  BOOL openedFocusUrl = NO;
   if ([self.focusUrl length] > 0) {
     NSURL *focus = [NSURL URLWithString:self.focusUrl];
-    if (focus != nil && [[NSWorkspace sharedWorkspace] openURL:focus]) return;
+    if (focus != nil) openedFocusUrl = [[NSWorkspace sharedWorkspace] openURL:focus];
   }
+  if (running || openedFocusUrl) return;
   if ([self.url length] > 0) {
     NSURL *target = [NSURL URLWithString:self.url];
     if (target != nil) [[NSWorkspace sharedWorkspace] openURL:target];
@@ -59,8 +76,15 @@ static NSString *const kDefaultBundleId = @"com.deepseek.dsh";
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
        willPresentNotification:(UNNotification *)notification
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
-  completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList
-                    | UNNotificationPresentationOptionSound);
+  if (@available(macOS 11.0, *)) {
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList
+                      | UNNotificationPresentationOptionSound);
+  } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    completionHandler(UNNotificationPresentationOptionAlert | UNNotificationPresentationOptionSound);
+#pragma clang diagnostic pop
+  }
 }
 
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
@@ -124,6 +148,7 @@ int main(int argc, const char *argv[]) {
     NSString *bundleId = nil;
     NSString *focusUrl = nil;
     NSString *url = nil;
+    NSString *urlFile = nil;
     NSString *identifier = nil;
     NSString *reportPath = nil;
     NSString *activateNow = nil;
@@ -138,6 +163,7 @@ int main(int argc, const char *argv[]) {
       else if ((value = valueAfter(args, &i, @"--activate")) != nil) bundleId = value;
       else if ((value = valueAfter(args, &i, @"--focus-url")) != nil) focusUrl = value;
       else if ((value = valueAfter(args, &i, @"--url")) != nil) url = value;
+      else if ((value = valueAfter(args, &i, @"--url-file")) != nil) urlFile = value;
       else if ((value = valueAfter(args, &i, @"--identifier")) != nil) identifier = value;
       else if ((value = valueAfter(args, &i, @"--report")) != nil) reportPath = value;
       else if ((value = valueAfter(args, &i, @"--timeout")) != nil) timeout = [value doubleValue];
@@ -175,24 +201,28 @@ int main(int argc, const char *argv[]) {
         exit(0);
       }];
       pump(5.0);
-      fprintf(stdout, "--1\n");
+      fprintf(stdout, "-1\n");
       return 1;
     }
 
     if ([args containsObject:@"--request"]) {
       [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
                             completionHandler:^(BOOL granted, NSError *error) {
+        writeReport(reportPath, granted ? @"granted" : @"denied");
         fprintf(stdout, granted ? "granted\n" : "denied\n");
         fflush(stdout);
         exit(granted ? 0 : 2);
       }];
       pump(60.0);
+      writeReport(reportPath, @"pending");
       return 1;
     }
 
     // A click that arrives after the posting process exited launches this app
-    // with no arguments at all. Treat that as "the user wants DSH back".
-    if (argc == 1) {
+    // without delivery flags (macOS may still pass system arguments). Treat that
+    // as "the user wants DSH back".
+    BOOL hasDeliveryArgs = ([title length] > 0 || [body length] > 0 || [reportPath length] > 0);
+    if (!hasDeliveryArgs && activateNow == nil) {
       delegate.bundleId = bundleId ?: kDefaultBundleId;
       delegate.focusUrl = @"dsh://open";
       // The system launches this app to deliver the click on a banner whose
@@ -213,8 +243,18 @@ int main(int argc, const char *argv[]) {
       return 0;
     }
 
-    // The web GUI URL carries the session token. The plugin passes it through the
-    // environment so the credential never appears in this process's arguments.
+    // The web GUI URL carries the session token. Prefer a 0600 temp file so
+    // the credential crosses LaunchServices without sitting in argv; delete it
+    // immediately after reading.
+    if ([url length] == 0 && [urlFile length] > 0) {
+      NSString *fromFile = [NSString stringWithContentsOfFile:urlFile encoding:NSUTF8StringEncoding error:nil];
+      [[NSFileManager defaultManager] removeItemAtPath:urlFile error:nil];
+      NSString *trimmed = [fromFile stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      if ([trimmed length] > 0) {
+        url = trimmed;
+        delegate.url = url;
+      }
+    }
     if ([url length] == 0) {
       const char *fromEnvironment = getenv("DSH_NOTIFY_URL");
       if (fromEnvironment != NULL && fromEnvironment[0] != '\0') {

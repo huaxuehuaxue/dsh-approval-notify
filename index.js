@@ -10,19 +10,20 @@
  *
  * Delivery is a Notification Center banner with the alert tone attached to the
  * request, so the system owns the audio and the plugin never cuts it off.
- * The settings page under Settings → Plugins owns the switches; this half owns
- * the counters, the last event, and the diagnostics.
+ * The settings page under Settings → Approval notifications owns the switches;
+ * this half owns the counters, the last event, and the diagnostics.
  */
 
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { TONES, deliver, helperAuthorization, helperAvailable, isSupported, refreshHelperAuthorization, requestAuthorization, truncate } from './lib/notify.js'
-import { readState, trace, writeState } from './lib/state.js'
+import { readState, resetState, trace, writeState } from './lib/state.js'
 import { fmt, texts } from './lib/messages.js'
 import { finishContent, finishSkipReason } from './lib/finish.js'
 import { sessionLabel } from './lib/session.js'
-import { DSH_BUNDLE_ID, dshIsFrontmost, frontmost, idleSeconds, openNotificationSettings } from './lib/system.js'
+import { evaluateErrorThrottle, shouldSuppressFinishAfterError } from './lib/error-policy.js'
+import { DSH_BUNDLE_ID, getDshIsFrontmost, getFrontmost, getIdleSeconds, openNotificationSettings } from './lib/system.js'
 
 export const name = 'approval-notify'
 
@@ -106,6 +107,8 @@ export const Config = z.object({
     .description('「自检」：打开后发一条测试通知并报告通道、前台应用与兜底音源，完成后自动关闭。'),
   openSettingsNow: z.boolean().default(false).volatile()
     .description('「打开系统通知设置」：打开后跳到 macOS 通知设置面板，完成后自动关闭。'),
+  resetCountersNow: z.boolean().default(false).volatile()
+    .description('「清零计数」：打开后将四类通知计数与最近事件清零，完成后自动关闭。'),
   clientLocale: z.string().default('zh').volatile()
     .description('由设置页写入的界面语言（zh / en）；Host 用它选择通知与状态文案。'),
   status: z.string().default('').volatile()
@@ -192,8 +195,10 @@ export function apply(ctx, config) {
   const labels = new Map()
   /** @type {Map<string, number>} Session id → when it started running. */
   const runningSince = new Map()
-  /** @type {Map<string, number>} Session id → when its last error was seen. */
-  const lastErrorAt = new Map()
+  /** @type {Map<string, number>} Session id → when its last error was observed (even if error notices are off). */
+  const lastErrorSeenAt = new Map()
+  /** @type {Map<string, number>} Session id → when its last error notification was actually sent. */
+  const lastErrorNotifiedAt = new Map()
   /** Error banners inside the global window, so failures cannot spam the center. */
   const errorNoticeTimes = []
   /** Counters are read from disk once per activation and kept in memory. */
@@ -366,7 +371,7 @@ export function apply(ctx, config) {
   }
 
   /** Multi-line diagnostics for the settings page. */
-  const detailLine = () => {
+  const detailLine = async () => {
     const t = text()
     const parts = []
     const clickable = read('clickable') === true
@@ -390,11 +395,11 @@ export function apply(ctx, config) {
     if (lastChannel !== '') {
       parts.push(fmt(t.detailChannelUsed, { channel: lastChannel === 'helper' ? 'DSH Notify' : 'osascript' }))
     }
-    const app = frontmost()
+    const app = await getFrontmost()
     const appName = app.name === '' ? (app.bundleId === '' ? t.authUnknown : app.bundleId) : app.name
     const mode = quietMode()
     if (mode === 'idle') {
-      parts.push(fmt(t.detailFrontmostIdle, { app: appName, idle: Math.round(idleSeconds()), threshold: idleThreshold() }))
+      parts.push(fmt(t.detailFrontmostIdle, { app: appName, idle: Math.round(await getIdleSeconds()), threshold: idleThreshold() }))
     } else if (mode === 'focused') {
       parts.push(fmt(t.detailFrontmostFocus, { app: appName }))
     } else {
@@ -404,7 +409,7 @@ export function apply(ctx, config) {
     if (lastSkip !== '') parts.push(fmt(t.detailSkip, { skip: lastSkip }))
     if (lastError !== '') parts.push(fmt(t.detailError, { error: lastError }))
     parts.push(t.detailApprovalHint)
-    return parts.join(' · ').slice(0, 400)
+    return parts.join(' · ').slice(0, 1000)
   }
 
   /**
@@ -419,7 +424,7 @@ export function apply(ctx, config) {
    */
   const publishNow = async (message, options = {}) => {
     const status = `${statusLine()}${message === undefined || message === '' ? '' : ` ${message}`}`
-    const details = detailLine()
+    const details = await detailLine()
     if (read('status') === status && read('details') === details) return
     if (options.force !== true && Date.now() - lastPublishAt < 15000) return
     const written = await writeConfig({ status, details })
@@ -587,21 +592,22 @@ export function apply(ctx, config) {
    * A batch is flushed after a short window so several Sessions that finish at
    * the same time produce one notification instead of a burst. Focus is checked
    * at flush time, not at arrival time.
-   * @returns {void}
+   * @returns {Promise<void>} completion.
    */
-  const flushFinishes = () => {
+  const flushFinishes = async () => {
     if (finishBatch.length === 0) return
     const items = finishBatch
     finishBatch = []
     if (read('enabled') !== true || read('finishes') !== true) return
     const t = text()
     const mode = quietMode()
-    const idle = mode === 'idle' ? idleSeconds() : 0
+    const idle = mode === 'idle' ? await getIdleSeconds() : 0
+    const focused = mode === 'focused' ? await getDshIsFrontmost() : false
     const skip = finishSkipReason({
       mode,
       idleSeconds: idle,
       idleThreshold: idleThreshold(),
-      focused: mode === 'focused' ? dshIsFrontmost() : false,
+      focused,
     })
     if (skip === 'idle') {
       lastSkip = fmt(t.skipIdle, { idle: Math.round(idle) })
@@ -619,8 +625,7 @@ export function apply(ctx, config) {
       formatDuration: milliseconds => duration(milliseconds, t),
       redact: read('redactDetails') === true,
     })
-    void send('完成', content, TONES.finish, content.count)
-      .catch(error => trace(`finish notify failed: ${error?.stack ?? String(error)}`))
+    await send('完成', content, TONES.finish, content.count)
   }
 
   /**
@@ -643,20 +648,24 @@ export function apply(ctx, config) {
     if (started === undefined) return
     if (read('enabled') !== true || read('finishes') !== true) return
     if (suppressed(`finish:${id}`, FINISH_QUIET_MS)) return
-    if (Date.now() - (lastErrorAt.get(id) ?? 0) < 10000) {
+    if (shouldSuppressFinishAfterError({ now: Date.now(), lastErrorSeenAt: lastErrorSeenAt.get(id) ?? 0 })) {
       lastSkip = text().skipAfterError
       return
     }
     const label = labels.get(id) ?? id.slice(0, 12)
     finishBatch.push({ id, label, startedAt: started, endedAt: Date.now() })
     if (finishBatch.length > 20) {
-      flushFinishes()
+      if (finishTimer !== undefined) {
+        clearTimeout(finishTimer)
+        finishTimer = undefined
+      }
+      void flushFinishes().catch(error => trace(`finish notify failed: ${error?.stack ?? String(error)}`))
       return
     }
     if (finishTimer === undefined) {
       finishTimer = setTimeout(() => {
         finishTimer = undefined
-        flushFinishes()
+        void flushFinishes().catch(error => trace(`finish notify failed: ${error?.stack ?? String(error)}`))
       }, finishWindow())
     }
   }
@@ -668,27 +677,34 @@ export function apply(ctx, config) {
    * @returns {void}
    */
   const onSessionError = (sessionId, message) => {
-    if (read('enabled') !== true || read('errors') !== true) return
     const id = String(sessionId ?? '')
     if (id === '') return
     if (isScheduledRun(id) && read('scheduled') !== true) return
-    const seenAt = lastErrorAt.get(id) ?? 0
-    lastErrorAt.set(id, Date.now())
-    cap(lastErrorAt)
-    if (suppressed(`error:${id}`)) return
     const now = Date.now()
-    if (now - seenAt < errorQuietMs()) {
-      lastSkip = text().skipSessionError
-      return
-    }
-    const recent = errorNoticeTimes.filter(at => now - at < errorWindowMs())
+    // Record every error observation so a following `status(false)` is still
+    // suppressed even when error notifications are turned off.
+    lastErrorSeenAt.set(id, now)
+    cap(lastErrorSeenAt)
+    if (read('enabled') !== true || read('errors') !== true) return
+    if (suppressed(`error:${id}`)) return
+    const throttled = evaluateErrorThrottle({
+      now,
+      lastNotifiedAt: lastErrorNotifiedAt.get(id) ?? 0,
+      recentNoticeTimes: errorNoticeTimes,
+      sessionQuietMs: errorQuietMs(),
+      globalWindowMs: errorWindowMs(),
+      globalMax: errorLimit(),
+    })
     errorNoticeTimes.length = 0
-    errorNoticeTimes.push(...recent)
-    if (errorNoticeTimes.length >= errorLimit()) {
-      lastSkip = fmt(text().skipErrorCap, { max: errorLimit() })
+    errorNoticeTimes.push(...throttled.nextNoticeTimes)
+    if (!throttled.allowed) {
+      lastSkip = throttled.reason === 'session'
+        ? fmt(text().skipSessionError, { minutes: Math.round(errorQuietMs() / 60000) })
+        : fmt(text().skipErrorCap, { max: errorLimit(), minutes: Math.round(errorWindowMs() / 60000) })
       return
     }
-    errorNoticeTimes.push(now)
+    lastErrorNotifiedAt.set(id, now)
+    cap(lastErrorNotifiedAt)
     const label = labels.get(id) ?? id.slice(0, 12)
     const t = text()
     const redact = read('redactDetails') === true
@@ -736,22 +752,21 @@ export function apply(ctx, config) {
     if (id === '') return
     labels.delete(id)
     runningSince.delete(id)
-    lastErrorAt.delete(id)
+    lastErrorSeenAt.delete(id)
+    lastErrorNotifiedAt.delete(id)
   })))
 
   try {
     for (const agent of ctx.get('agents')?.list?.() ?? []) {
-      if (agent?.id !== undefined) labels.set(String(agent.id), String(agent.id).slice(0, 12))
+      const id = String(agent?.id ?? '')
+      if (id === '') continue
+      if (agent?.origin === 'subagent' || agent?.parentSessionId !== undefined) continue
+      labels.set(id, sessionLabel(id, agent?.cwd))
     }
   } catch (error) {
     trace(`agent list unavailable: ${error?.message ?? String(error)}`)
   }
   trace(`activated on ${process.platform}; approvals=${String(state.approvals)} questions=${String(state.questions)} finishes=${String(state.finishes)} errors=${String(state.errors)}`)
-  // Warm the cached authorization without blocking activation; the first status
-  // publish follows once the helper answers.
-  void refreshHelperAuthorization()
-    .then(() => publish(undefined, { force: true }))
-    .catch(error => trace(`authorization probe failed: ${error?.message ?? String(error)}`))
 
   /** One settings page owns this plugin's form, so the automatic one stays off. */
   ctx.inject(['settings'], child => {
@@ -786,7 +801,7 @@ export function apply(ctx, config) {
   const runDiagnose = async () => {
     const t = text()
     const outcome = await runTest()
-    const app = frontmost()
+    const app = await getFrontmost()
     const front = app.name === '' ? (app.bundleId === '' ? t.authUnknown : app.bundleId) : app.name
     return fmt(t.diagnoseLine, { message: outcome.message, front, sound: outcome.sound })
   }
@@ -806,7 +821,7 @@ export function apply(ctx, config) {
       await refreshHelperAuthorization()
       if (read('testNow') === true) {
         const outcome = await runTest()
-        await writeConfig({ testNow: false, status: `${statusLine()} ${outcome.message}`, details: detailLine() })
+        await writeConfig({ testNow: false, status: `${statusLine()} ${outcome.message}`, details: await detailLine() })
         return
       }
       if (read('diagnoseNow') === true) {
@@ -816,22 +831,19 @@ export function apply(ctx, config) {
         await writeConfig({
           diagnoseNow: false,
           status: `${statusLine()} ${ok ? t.selfCheckPass : t.selfCheckFail}`,
-          details: `${detailLine()} · ${message}`.slice(0, 400),
+          details: `${message} · ${await detailLine()}`.slice(0, 1000),
         })
         return
       }
       if (read('authorizeNow') === true) {
-        const started = requestAuthorization()
-        let authorization = 'unknown'
-        if (started) {
-          for (let attempt = 0; attempt < 6; attempt += 1) {
-            await new Promise(resolve => setTimeout(resolve, 800))
-            authorization = await refreshHelperAuthorization()
-            if (authorization === 'authorized' || authorization === 'denied') break
-          }
-        }
+        const result = await requestAuthorization(10000)
+        const authorization = result.outcome === 'granted'
+          ? 'authorized'
+          : result.outcome === 'denied'
+            ? 'denied'
+            : await refreshHelperAuthorization()
         const t = text()
-        const outcome = started === false
+        const outcome = result.outcome === 'missing'
           ? t.authMissingHelper
           : authorization === 'authorized'
             ? t.authRequestAllowed
@@ -841,7 +853,7 @@ export function apply(ctx, config) {
         await writeConfig({
           authorizeNow: false,
           status: `${statusLine()} ${outcome}`,
-          details: detailLine(),
+          details: await detailLine(),
         })
         return
       }
@@ -850,7 +862,19 @@ export function apply(ctx, config) {
         await writeConfig({
           openSettingsNow: false,
           status: `${statusLine()} ${opened ? text().openSettingsOk : text().openSettingsFail}`,
-          details: detailLine(),
+          details: await detailLine(),
+        })
+        return
+      }
+      if (read('resetCountersNow') === true) {
+        state = resetState()
+        lastBanner = ''
+        lastSkip = ''
+        lastError = ''
+        await writeConfig({
+          resetCountersNow: false,
+          status: `${statusLine()} ${text().resetCountersDone}`,
+          details: await detailLine(),
         })
         return
       }
@@ -884,10 +908,10 @@ export function apply(ctx, config) {
 
   // DSH 0.3.x reports config changes through the settings document event;
   // the old loader/volatile-update event no longer exists.
-  ctx.on('settings/document-updated', ns => {
+  ctx.effect(() => ctx.on('settings/document-updated', emit(ns => {
     if (typeof ns === 'string' && ns !== 'approval-notify') return
     schedule('settings')
-  })
+  })))
   // A status write can lose the profile lock to an install; the entry settles
   // after pnpm releases it, and a fresh pass then publishes the real status.
   ctx.effect(() => ctx.on('plugin-manager/operation', operation => {
@@ -932,8 +956,12 @@ export function apply(ctx, config) {
           errors: { type: 'boolean' },
           sound: { type: 'boolean' },
           skipWhenFocused: { type: 'boolean' },
+          finishQuiet: { type: 'string', enum: ['off', 'focused', 'idle'] },
+          idleSeconds: { type: 'integer' },
+          redactDetails: { type: 'boolean' },
           clickable: { type: 'boolean' },
           scheduled: { type: 'boolean' },
+          helperAuthorization: { type: 'string' },
           approvalsSeen: { type: 'integer' },
           questionsSeen: { type: 'integer' },
           finishesSeen: { type: 'integer' },
@@ -953,8 +981,12 @@ export function apply(ctx, config) {
           'errors',
           'sound',
           'skipWhenFocused',
+          'finishQuiet',
+          'idleSeconds',
+          'redactDetails',
           'clickable',
           'scheduled',
+          'helperAuthorization',
           'approvalsSeen',
           'questionsSeen',
           'finishesSeen',
@@ -988,6 +1020,12 @@ export function apply(ctx, config) {
             clickable: onOff(value.clickable),
             scheduled: value.scheduled ? t.scheduledOn : t.scheduledOff,
           }),
+          fmt(t.toolPolicy, {
+            quiet: value.finishQuiet,
+            idle: value.idleSeconds,
+            redact: onOff(value.redactDetails),
+            auth: value.helperAuthorization,
+          }),
           fmt(t.toolFrontmost, { app: value.frontmost }),
         ]
         if (value.message !== '') lines.push(value.message)
@@ -997,15 +1035,17 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       exec.signal?.throwIfAborted()
       const action = args?.action === 'test' ? 'test' : args?.action === 'diagnose' ? 'diagnose' : 'status'
+      await refreshHelperAuthorization()
       let message = ''
       if (action === 'test') {
         const outcome = await runTest()
         message = outcome.message
-        await publish(message)
+        await publish(message, { force: true })
       } else if (action === 'diagnose') {
         message = await runDiagnose()
-        await publish(message)
+        await publish(message, { force: true })
       }
+      const app = await getFrontmost()
       return {
         action,
         supported: isSupported(),
@@ -1016,8 +1056,12 @@ export function apply(ctx, config) {
         errors: read('errors') === true,
         sound: read('sound') === true,
         skipWhenFocused: quietMode() === 'focused',
+        finishQuiet: quietMode(),
+        idleSeconds: Math.round(idleThreshold()),
+        redactDetails: read('redactDetails') === true,
         clickable: read('clickable') === true,
         scheduled: read('scheduled') === true,
+        helperAuthorization: helperAuthorization(),
         approvalsSeen: Number(state.approvals ?? 0),
         questionsSeen: Number(state.questions ?? 0),
         finishesSeen: Number(state.finishes ?? 0),
@@ -1026,7 +1070,7 @@ export function apply(ctx, config) {
         channel: fmt(clickReady() ? text().toolChannelHelper : text().toolChannelOsascript, {
           sound: read('sound') === true ? text().toneSuffix : '',
         }),
-        frontmost: frontmost().name === '' ? frontmost().bundleId : frontmost().name,
+        frontmost: app.name === '' ? app.bundleId : app.name,
         message,
       }
     },

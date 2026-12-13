@@ -9,7 +9,7 @@ import path from 'node:path'
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-approval-notify-test-'))
 process.env.DSH_PROFILE_DIR = directory
 
-const { pluginDataDirectory, readState, statePath, writeState } = await import('../lib/state.js')
+const { pluginDataDirectory, readState, resetState, statePath, writeState } = await import('../lib/state.js')
 
 test('reads an empty document when nothing is stored', () => {
   const state = readState()
@@ -36,6 +36,29 @@ test('survives a corrupt document', () => {
   fs.writeFileSync(statePath(), '{not json')
   const state = readState()
   assert.equal(state.approvals, 0)
+})
+
+test('resetState zeroes counters and clears last-event metadata on disk', () => {
+  writeState({
+    approvals: 4,
+    questions: 2,
+    finishes: 9,
+    errors: 1,
+    lastKind: '完成',
+    lastAt: '2026-12-13T00:00:00.000Z',
+    lastLabel: 'demo',
+    lastBanner: 'submitted',
+  })
+  const reset = resetState()
+  assert.equal(reset.approvals, 0)
+  assert.equal(reset.questions, 0)
+  assert.equal(reset.finishes, 0)
+  assert.equal(reset.errors, 0)
+  assert.equal(reset.lastKind, '')
+  assert.equal(reset.lastAt, '')
+  assert.equal(reset.lastLabel, '')
+  assert.equal(reset.lastBanner, '')
+  assert.deepEqual(readState(), reset)
 })
 
 test('lives under the profile plugin-data directory', () => {
