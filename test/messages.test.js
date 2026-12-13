@@ -38,6 +38,17 @@ test('error skip templates interpolate minutes and max in both languages', () =>
   }
 })
 
+test('sound status templates format cleanly in both languages', () => {
+  for (const language of ['zh', 'en']) {
+    const t = texts(language)
+    const sys = fmt(t.soundSystem, { tone: 'Glass' })
+    const afplay = fmt(t.soundAfplay, { tone: 'Glass' })
+    assert.ok(sys.includes('Glass') && !sys.includes('{tone}'))
+    assert.ok(afplay.includes('Glass') && !afplay.includes('{tone}'))
+    assert.ok(t.soundOff.length > 0)
+  }
+})
+
 test('non-Chinese languages fall back to English', () => {
   assert.equal(texts('fr').statusNever, texts('en').statusNever)
   assert.equal(texts('ja').statusNever, texts('en').statusNever)

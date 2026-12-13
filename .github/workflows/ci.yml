@@ -36,6 +36,7 @@ jobs:
             'lib/finish.js',
             'lib/session.js',
             'lib/error-policy.js',
+            'lib/refresh-policy.js',
             'cordis.patch.yml',
             'icon.svg',
             'locale/zh.json',

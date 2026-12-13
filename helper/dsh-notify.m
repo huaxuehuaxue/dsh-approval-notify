@@ -263,6 +263,15 @@ int main(int argc, const char *argv[]) {
       }
     }
 
+    // When DSH desktop is not running at post time and a web GUI URL was given,
+    // clearing focusUrl keeps a click on the browser session instead of cold-launching
+    // an installed desktop app.
+    BOOL desktopRunningAtPost = ([bundleId length] > 0
+        && [[NSRunningApplication runningApplicationsWithBundleIdentifier:bundleId] count] > 0);
+    if (!desktopRunningAtPost && [url length] > 0) {
+      delegate.focusUrl = nil;
+    }
+
     NSString *notifyId = [identifier length] > 0 ? identifier : [[NSUUID UUID] UUIDString];
     void (^post)(void) = ^{
       UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];

@@ -120,6 +120,7 @@ window.__ModuleLoader__.load({
         buttonSettings: '打开系统通知设置',
         buttonRefresh: '刷新',
         buttonReset: '清零计数',
+        buttonResetConfirm: '确认清零？',
         labelFinishQuiet: '完成提醒策略',
         labelFinishQuietMode: '静音条件',
         finishQuietHint: '控制「回合完成」何时静音：不跳过、DSH 在前台时跳过，或离开键盘满空闲阈值才提醒。审批、提问和出错不受影响。',
@@ -177,6 +178,7 @@ window.__ModuleLoader__.load({
         buttonSettings: 'Open system notification settings',
         buttonRefresh: 'Refresh',
         buttonReset: 'Reset counters',
+        buttonResetConfirm: 'Confirm reset?',
         labelFinishQuiet: 'Finish reminder policy',
         labelFinishQuietMode: 'Quiet policy',
         finishQuietHint: 'Controls when turn-finished reminders stay quiet: never skip, skip while DSH is frontmost, or wait until you have been idle. Approvals, questions and errors are unaffected.',
@@ -239,6 +241,12 @@ window.__ModuleLoader__.load({
     function fill(template, variables) {
       return String(template ?? '').replace(/\{([a-zA-Z]+)\}/gu, (match, key) =>
         (variables !== undefined && key in variables ? String(variables[key]) : match))
+    }
+
+    /** Coerce a numeric config value safely, falling back on NaN/undefined. */
+    function safeNumber(candidate, fallback) {
+      const number = Number(candidate)
+      return Number.isFinite(number) ? number : fallback
     }
 
     /** Fallback translator used before or without the locale service. */
@@ -350,10 +358,15 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState(null)
       const [error, setError] = useState(null)
       const [busy, setBusy] = useState(false)
+      const [confirmReset, setConfirmReset] = useState(false)
       const [, setLocaleRevision] = useState(0)
       const mountedRef = useRef(true)
+      const resetConfirmTimerRef = useRef(null)
 
-      useEffect(() => () => { mountedRef.current = false }, [])
+      useEffect(() => () => {
+        mountedRef.current = false
+        if (resetConfirmTimerRef.current !== null) clearTimeout(resetConfirmTimerRef.current)
+      }, [])
 
       // `bind()` reads the active locale at call time, but React needs a
       // subscription to re-render the mounted page when the user switches
@@ -383,6 +396,33 @@ window.__ModuleLoader__.load({
         void load()
       }, [load])
 
+      const refreshNow = async () => {
+        setBusy(true)
+        try {
+          await load()
+        } finally {
+          if (mountedRef.current) setBusy(false)
+        }
+      }
+
+      const handleResetClick = () => {
+        if (!confirmReset) {
+          setConfirmReset(true)
+          if (resetConfirmTimerRef.current !== null) clearTimeout(resetConfirmTimerRef.current)
+          resetConfirmTimerRef.current = setTimeout(() => {
+            resetConfirmTimerRef.current = null
+            if (mountedRef.current) setConfirmReset(false)
+          }, 3500)
+          return
+        }
+        if (resetConfirmTimerRef.current !== null) {
+          clearTimeout(resetConfirmTimerRef.current)
+          resetConfirmTimerRef.current = null
+        }
+        setConfirmReset(false)
+        void write({ resetCountersNow: true })
+      }
+
       const write = async patch => {
         let settings
         try {
@@ -396,6 +436,8 @@ window.__ModuleLoader__.load({
           return
         }
         const triggered = ACTION_KEYS.filter(key => patch[key] === true)
+        const prevStatus = view?.value?.status
+        const prevDetails = view?.value?.details
         setBusy(true)
         try {
           await settings.update(NS, patch)
@@ -423,15 +465,21 @@ window.__ModuleLoader__.load({
             await new Promise(resolve => setTimeout(resolve, 350))
             if (!mountedRef.current) return
             if (typeof settings.describe === 'function') {
-              const described = await settings.describe()
-              let nextView = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
               const patchedEntries = Object.entries(patch)
-              if (nextView !== undefined && patchedEntries.some(([key, value]) => nextView.value?.[key] !== value)) {
-                await new Promise(resolve => setTimeout(resolve, 500))
-                if (!mountedRef.current) return
-                const retried = await settings.describe()
-                const retriedView = (retried?.namespaces ?? []).find(entry => entry?.ns === NS)
-                if (retriedView !== undefined) nextView = retriedView
+              let nextView
+              for (let attempt = 0; attempt < 3; attempt += 1) {
+                const described = await settings.describe()
+                const candidate = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
+                if (candidate !== undefined) nextView = candidate
+                const patchApplied = nextView !== undefined
+                  && patchedEntries.every(([key, value]) => nextView.value?.[key] === value)
+                const statusUpdated = nextView !== undefined
+                  && (nextView.value?.status !== prevStatus || nextView.value?.details !== prevDetails)
+                if (patchApplied && statusUpdated) break
+                if (attempt < 2) {
+                  await new Promise(resolve => setTimeout(resolve, 450))
+                  if (!mountedRef.current) return
+                }
               }
               if (!mountedRef.current) return
               if (nextView !== undefined) {
@@ -496,13 +544,13 @@ window.__ModuleLoader__.load({
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
-            onClick: () => void load(),
+            onClick: () => void refreshNow(),
           }, t('buttonRefresh')),
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
-            onClick: () => void write({ resetCountersNow: true }),
-          }, t('buttonReset')),
+            onClick: handleResetClick,
+          }, confirmReset ? t('buttonResetConfirm') : t('buttonReset')),
         ),
         h('div', { style: styles.card },
           h('div', { style: styles.label }, t('labelMoments')),
@@ -540,7 +588,7 @@ window.__ModuleLoader__.load({
           h(NumberField, {
             label: t('idleSecondsLabel'),
             hint: t('idleSecondsHint'),
-            value: Number(values.idleSeconds ?? 60),
+            value: safeNumber(values.idleSeconds, 60),
             min: 15,
             max: 3600,
             disabled: busy,
@@ -549,7 +597,7 @@ window.__ModuleLoader__.load({
           h(NumberField, {
             label: t('finishCoalesceLabel'),
             hint: t('finishCoalesceHint'),
-            value: Math.round(Number(values.finishCoalesceMs ?? 4000) / 1000),
+            value: Math.round(safeNumber(values.finishCoalesceMs, 4000) / 1000),
             min: 1,
             max: 30,
             disabled: busy,
@@ -558,7 +606,7 @@ window.__ModuleLoader__.load({
           h(NumberField, {
             label: t('errorQuietLabel'),
             hint: t('errorQuietHint'),
-            value: Number(values.errorSessionQuietMinutes ?? 5),
+            value: safeNumber(values.errorSessionQuietMinutes, 5),
             min: 1,
             max: 60,
             disabled: busy,
@@ -567,7 +615,7 @@ window.__ModuleLoader__.load({
           h(NumberField, {
             label: t('errorWindowLabel'),
             hint: t('errorWindowHint'),
-            value: Number(values.errorGlobalWindowMinutes ?? 10),
+            value: safeNumber(values.errorGlobalWindowMinutes, 10),
             min: 1,
             max: 120,
             disabled: busy,
@@ -576,7 +624,7 @@ window.__ModuleLoader__.load({
           h(NumberField, {
             label: t('errorMaxLabel'),
             hint: t('errorMaxHint'),
-            value: Number(values.errorGlobalMax ?? 3),
+            value: safeNumber(values.errorGlobalMax, 3),
             min: 1,
             max: 20,
             disabled: busy,

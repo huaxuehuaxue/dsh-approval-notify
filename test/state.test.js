@@ -9,7 +9,7 @@ import path from 'node:path'
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-approval-notify-test-'))
 process.env.DSH_PROFILE_DIR = directory
 
-const { pluginDataDirectory, readState, resetState, statePath, writeState } = await import('../lib/state.js')
+const { pluginDataDirectory, readState, resetState, statePath, trace, writeState } = await import('../lib/state.js')
 
 test('reads an empty document when nothing is stored', () => {
   const state = readState()
@@ -59,6 +59,17 @@ test('resetState zeroes counters and clears last-event metadata on disk', () => 
   assert.equal(reset.lastLabel, '')
   assert.equal(reset.lastBanner, '')
   assert.deepEqual(readState(), reset)
+})
+
+test('trace rotates debug.log to debug.log.1 once above 64 KB', () => {
+  const logFile = path.join(pluginDataDirectory(), 'debug.log')
+  const backupFile = `${logFile}.1`
+  fs.mkdirSync(pluginDataDirectory(), { recursive: true })
+  fs.writeFileSync(logFile, 'x'.repeat(65 * 1024))
+  trace('after-rotation')
+  assert.ok(fs.existsSync(backupFile), 'debug.log.1 backup should exist')
+  assert.ok(fs.statSync(backupFile).size >= 65 * 1024)
+  assert.match(fs.readFileSync(logFile, 'utf8'), /after-rotation/)
 })
 
 test('lives under the profile plugin-data directory', () => {

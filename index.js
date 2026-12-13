@@ -23,6 +23,7 @@ import { fmt, texts } from './lib/messages.js'
 import { finishContent, finishSkipReason } from './lib/finish.js'
 import { sessionLabel } from './lib/session.js'
 import { evaluateErrorThrottle, shouldSuppressFinishAfterError } from './lib/error-policy.js'
+import { configInputSignature, hasPendingAction, shouldSkipSettingsRefresh } from './lib/refresh-policy.js'
 import { DSH_BUNDLE_ID, getDshIsFrontmost, getFrontmost, getIdleSeconds, openNotificationSettings } from './lib/system.js'
 
 export const name = 'approval-notify'
@@ -216,6 +217,9 @@ export function apply(ctx, config) {
   let finishTimer
   /** Serializes status writes so concurrent events cannot interleave. */
   let publishQueue = Promise.resolve()
+  /** Serializes every volatile config edit, including explicit actions and publishes. */
+  let configWriteQueue = Promise.resolve()
+  let lastInputSignature = ''
   let timer
 
   /** @param {string} field @returns {unknown} live value of an ordinary or volatile field. */
@@ -248,12 +252,7 @@ export function apply(ctx, config) {
     return operation()
   }
 
-  /**
-   * Persist this plugin's own volatile fields without touching the user's patch file.
-   * @param {object} patch - fields to merge into this entry's config.
-   * @returns {Promise<boolean>} whether the write was accepted.
-   */
-  const writeConfig = async patch => {
+  const writeConfigNow = async patch => {
     const entry = ctx.fiber?.entry
     const editor = ctx.get('configEditor')
     if (entry === undefined || editor === undefined) return false
@@ -271,6 +270,17 @@ export function apply(ctx, config) {
       }
     }
     return false
+  }
+
+  /**
+   * Persist this plugin's own volatile fields serially without touching the user's patch file.
+   * @param {object} patch - fields to merge into this entry's config.
+   * @returns {Promise<boolean>} whether the write was accepted.
+   */
+  const writeConfig = patch => {
+    const task = configWriteQueue.then(() => writeConfigNow(patch))
+    configWriteQueue = task.catch(() => {})
+    return task
   }
 
   /** Active notification sources, for the status line. */
@@ -466,9 +476,10 @@ export function apply(ctx, config) {
    * @returns {Promise<{ ok: boolean, banner: string, sound: string, error?: string }>} outcome.
    */
   const send = async (kind, message, tone, count = 1) => {
+    const t = text()
     if (!isSupported()) {
-      const unsupported = text().statusUnsupported
-      return { ok: false, banner: unsupported, sound: 'off', error: unsupported }
+      const unsupported = t.statusUnsupported
+      return { ok: false, banner: unsupported, sound: t.soundOff, error: unsupported }
     }
     const outcome = await deliver(message, {
       sound: read('sound') === true,
@@ -478,13 +489,20 @@ export function apply(ctx, config) {
       focusUrl: 'dsh://open',
       url: guiUrl(),
     })
+    const soundLabel = outcome.soundMode === 'system'
+      ? fmt(t.soundSystem, { tone: outcome.tone })
+      : outcome.soundMode === 'afplay'
+        ? fmt(t.soundAfplay, { tone: outcome.tone })
+        : outcome.soundMode === 'error'
+          ? String(outcome.soundError ?? outcome.sound ?? 'failed')
+          : t.soundOff
     lastChannel = outcome.channel
     lastHelper = outcome.helper ?? ''
     lastBanner = outcome.banner === 'submitted'
-      ? fmt(text().submittedAt, { time: clock(new Date().toISOString()) })
+      ? fmt(t.submittedAt, { time: clock(new Date().toISOString()) })
       : outcome.banner
     lastError = outcome.ok ? '' : String(outcome.banner)
-    trace(`notify(${kind}) banner=${outcome.banner} sound=${outcome.sound} title=${message.title}`)
+    trace(`notify(${kind}) banner=${outcome.banner} sound=${soundLabel} title=${message.title}`)
     const counter = COUNTERS[kind]
     // A self-check exercises the channel; it must not overwrite the last real
     // event or move a counter that stands for "the agent waited for you". A
@@ -500,8 +518,8 @@ export function apply(ctx, config) {
       void publish().catch(error => trace(`publish after notify failed: ${error?.stack ?? String(error)}`))
     }
     return outcome.ok
-      ? { ok: true, banner: outcome.banner, sound: outcome.sound, channel: outcome.channel, helper: outcome.helper, confirmed: outcome.confirmed }
-      : { ok: false, banner: outcome.banner, sound: outcome.sound, channel: outcome.channel, helper: outcome.helper, confirmed: outcome.confirmed, error: lastError }
+      ? { ok: true, banner: outcome.banner, sound: soundLabel, channel: outcome.channel, helper: outcome.helper, confirmed: outcome.confirmed }
+      : { ok: false, banner: outcome.banner, sound: soundLabel, channel: outcome.channel, helper: outcome.helper, confirmed: outcome.confirmed, error: lastError }
   }
 
   /**
@@ -818,6 +836,17 @@ export function apply(ctx, config) {
     }
     busy = true
     try {
+      const anyAction = hasPendingAction(read)
+      const currentSignature = configInputSignature(read)
+      if (shouldSkipSettingsRefresh({
+        reason,
+        anyAction,
+        previousSignature: lastInputSignature,
+        currentSignature,
+      })) {
+        return
+      }
+      lastInputSignature = currentSignature
       await refreshHelperAuthorization()
       if (read('testNow') === true) {
         const outcome = await runTest()
