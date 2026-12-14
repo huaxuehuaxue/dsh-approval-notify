@@ -20,8 +20,22 @@ window.__ModuleLoader__.load({
         gap: '8px',
       },
       label: { fontSize: '12px', letterSpacing: '0.02em', color: 'var(--dsw-alias-label-secondary)' },
+      statusHeader: { display: 'flex', alignItems: 'center', gap: '8px' },
+      dot: { width: '8px', height: '8px', borderRadius: '999px', flexShrink: 0 },
       status: { fontSize: '14px', lineHeight: 1.55, color: 'var(--dsw-alias-label-primary)' },
       detail: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)' },
+      historyList: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' },
+      historyRow: {
+        display: 'flex',
+        justifyContent: 'space-between',
+        gap: '10px',
+        fontSize: '12px',
+        padding: '6px 8px',
+        borderRadius: '8px',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-primary)',
+      },
+      historyMeta: { color: 'var(--dsw-alias-label-secondary)', flexShrink: 0 },
       row: { display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' },
       fieldRow: {
         display: 'flex',
@@ -112,6 +126,8 @@ window.__ModuleLoader__.load({
         labelMoments: '提醒哪些时刻',
         statusEmpty: '（暂无状态，点「刷新」重试）',
         rawSummary: '命名空间原始值',
+        historySummary: '最近通知记录（{count}）',
+        historyEmpty: '暂无通知记录。',
         pillOn: '开',
         pillOff: '关',
         buttonAuthorize: '请求通知授权',
@@ -127,6 +143,17 @@ window.__ModuleLoader__.load({
         quietOff: '不跳过',
         quietFocused: 'DSH 在前台时跳过',
         quietIdle: '离开键盘时才提醒',
+        labelQuietHours: '免打扰时段',
+        quietHoursName: '启用免打扰时段',
+        quietHoursHint: '在设定时间段内静音除「自检 / 测试通知」外的所有提醒（支持跨午夜，如 23:00–08:00）。',
+        quietHoursStartLabel: '开始时间（HH:MM）',
+        quietHoursEndLabel: '结束时间（HH:MM）',
+        labelTones: '自定义提示音',
+        toneNone: '静音',
+        toneApprovalLabel: '审批提醒提示音',
+        toneQuestionLabel: '提问提醒提示音',
+        toneFinishLabel: '回合完成提示音',
+        toneErrorLabel: '出错提醒提示音',
         labelThresholds: '阈值',
         idleSecondsLabel: '空闲阈值（秒）',
         idleSecondsHint: '「离开键盘」模式下，空闲满这么久才发完成提醒。',
@@ -159,6 +186,8 @@ window.__ModuleLoader__.load({
         switchSoundHint: '提示音随横幅交给系统播放：审批 Glass、提问 Ping、完成 Tink、出错 Basso。',
         switchClickableName: '点击横幅切回 DSH',
         switchClickableHint: '横幅由自带的 DSH Notify 小应用发送，点击即把 DSH 切到前台。需要一次通知授权：点页面下方的「请求通知授权」显式发起，通知本身永远不会弹授权框；没授权时自动走兼容通道。',
+        switchAutoDismissName: '处理后自动撤回过期横幅',
+        switchAutoDismissHint: '在 DSH 中同意/拒绝审批或回答提问后，自动从通知中心撤回对应的旧横幅。',
         switchRedactName: '通知内容从简',
         switchRedactHint: '不在横幅里显示工具名、提问内容和会话名；只提示有事件，回到 DSH 查看。',
         switchScheduledName: '定时任务也提醒',
@@ -170,6 +199,8 @@ window.__ModuleLoader__.load({
         labelMoments: 'Which moments to announce',
         statusEmpty: '(no status yet — press Refresh)',
         rawSummary: 'Raw namespace values',
+        historySummary: 'Recent notifications ({count})',
+        historyEmpty: 'No notifications recorded yet.',
         pillOn: 'On',
         pillOff: 'Off',
         buttonAuthorize: 'Request notification permission',
@@ -185,6 +216,17 @@ window.__ModuleLoader__.load({
         quietOff: 'Do not skip',
         quietFocused: 'Skip while DSH is frontmost',
         quietIdle: 'Only remind me when I am away',
+        labelQuietHours: 'Quiet hours',
+        quietHoursName: 'Enable quiet hours',
+        quietHoursHint: 'Silence all reminders except test/self-check during this window (overnight ranges like 23:00–08:00 are supported).',
+        quietHoursStartLabel: 'Start time (HH:MM)',
+        quietHoursEndLabel: 'End time (HH:MM)',
+        labelTones: 'Custom alert tones',
+        toneNone: 'Mute',
+        toneApprovalLabel: 'Approval tone',
+        toneQuestionLabel: 'Question tone',
+        toneFinishLabel: 'Turn finished tone',
+        toneErrorLabel: 'Error tone',
         labelThresholds: 'Thresholds',
         idleSecondsLabel: 'Idle threshold (seconds)',
         idleSecondsHint: 'In away mode, finish reminders need this much keyboard/mouse inactivity.',
@@ -217,6 +259,8 @@ window.__ModuleLoader__.load({
         switchSoundHint: 'The system plays the tone with the banner: approval Glass, question Ping, finish Tink, error Basso.',
         switchClickableName: 'Click a banner to return to DSH',
         switchClickableHint: 'The bundled DSH Notify helper posts the banner; clicking it brings DSH forward. It needs a notification permission once — request it explicitly with Request notification permission; a notification never opens that dialog itself. Unauthorized falls back to the compatible channel.',
+        switchAutoDismissName: 'Auto-dismiss stale banners',
+        switchAutoDismissHint: 'Automatically remove an approval or question banner from Notification Center once you answer it in DSH.',
         switchRedactName: 'Simplified notification content',
         switchRedactHint: 'Hide tool names, question text and session names from banners; just say something happened and return to DSH.',
         switchScheduledName: 'Also announce scheduled runs',
@@ -234,7 +278,20 @@ window.__ModuleLoader__.load({
       { key: 'sound', nameKey: 'switchSoundName', hintKey: 'switchSoundHint' },
       { key: 'redactDetails', nameKey: 'switchRedactName', hintKey: 'switchRedactHint', defaultOn: false },
       { key: 'clickable', nameKey: 'switchClickableName', hintKey: 'switchClickableHint' },
+      { key: 'autoDismiss', nameKey: 'switchAutoDismissName', hintKey: 'switchAutoDismissHint' },
       { key: 'scheduled', nameKey: 'switchScheduledName', hintKey: 'switchScheduledHint', defaultOn: false },
+    ]
+
+    const TONE_OPTIONS = [
+      'Glass', 'Ping', 'Tink', 'Basso', 'Hero', 'Pop', 'Purr',
+      'Submarine', 'Funk', 'Frog', 'Bottle', 'Morse', 'Sosumi', 'Blow',
+    ]
+
+    const TONE_FIELDS = [
+      { key: 'toneApproval', labelKey: 'toneApprovalLabel', fallback: 'Glass' },
+      { key: 'toneQuestion', labelKey: 'toneQuestionLabel', fallback: 'Ping' },
+      { key: 'toneFinish', labelKey: 'toneFinishLabel', fallback: 'Tink' },
+      { key: 'toneError', labelKey: 'toneErrorLabel', fallback: 'Basso' },
     ]
 
     /** Fill `{name}` placeholders in one translated template. */
@@ -343,6 +400,38 @@ window.__ModuleLoader__.load({
             const clamped = Math.min(max, Math.max(min, Math.round(number)))
             setDraft(String(clamped))
             if (clamped !== value) void onCommit(clamped)
+          },
+        }),
+      )
+    }
+
+    /** One HH:MM time input row, committed on blur/Enter. */
+    function TimeField({ label, value, disabled, onCommit }) {
+      const [draft, setDraft] = useState(value)
+      useEffect(() => { setDraft(value) }, [value])
+      return h('label', { style: styles.fieldRow },
+        h('div', { style: styles.fieldText },
+          h('div', { style: styles.name }, label),
+        ),
+        h('input', {
+          style: styles.input,
+          type: 'text',
+          placeholder: '23:00',
+          value: draft,
+          disabled,
+          onChange: event => setDraft(event.target.value),
+          onKeyDown: event => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+          },
+          onBlur: () => {
+            const trimmed = draft.trim()
+            if (/^([01]?\d|2[0-3]):[0-5]\d$/.test(trimmed)) {
+              const normalized = trimmed.length === 4 ? `0${trimmed}` : trimmed
+              setDraft(normalized)
+              if (normalized !== value) void onCommit(normalized)
+            } else {
+              setDraft(value)
+            }
           },
         }),
       )
@@ -503,6 +592,17 @@ window.__ModuleLoader__.load({
       const status = typeof values.status === 'string' ? values.status : ''
       const details = typeof values.details === 'string' ? values.details : ''
       const enabled = values.enabled !== false
+      const quietHoursEnabled = values.quietHoursEnabled === true
+      let history = []
+      try {
+        const parsed = JSON.parse(typeof values.historyJson === 'string' ? values.historyJson : '[]')
+        if (Array.isArray(parsed)) history = parsed
+      } catch {}
+      const dotColor = !enabled
+        ? '#94a3b8'
+        : (status.includes('点击切回开') || status.includes('click-to-focus on'))
+          ? '#22c55e'
+          : '#f59e0b'
       const quietMode = values.finishQuiet === 'off' || values.finishQuiet === 'focused' || values.finishQuiet === 'idle'
         ? values.finishQuiet
         : values.idleOnly === true ? 'idle' : values.skipWhenFocused === false ? 'off' : 'focused'
@@ -516,7 +616,10 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: styles.wrap },
         h('div', { style: styles.card },
-          h('div', { style: styles.label }, t('labelStatus')),
+          h('div', { style: styles.statusHeader },
+            h('span', { style: { ...styles.dot, background: dotColor } }),
+            h('div', { style: styles.label }, t('labelStatus')),
+          ),
           h('div', { style: styles.status }, status === '' ? t('statusEmpty') : status),
           details === '' ? null : h('div', { style: styles.detail }, details),
         ),
@@ -584,6 +687,52 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('div', { style: styles.card },
+          h('div', { style: styles.label }, t('labelQuietHours')),
+          h(Switch, {
+            key: 'quietHoursEnabled',
+            name: t('quietHoursName'),
+            hint: t('quietHoursHint'),
+            value: quietHoursEnabled,
+            disabled: busy,
+            t,
+            onToggle: () => void write({ quietHoursEnabled: !quietHoursEnabled }),
+          }),
+          h(TimeField, {
+            label: t('quietHoursStartLabel'),
+            value: typeof values.quietHoursStart === 'string' && values.quietHoursStart !== '' ? values.quietHoursStart : '23:00',
+            disabled: busy || !quietHoursEnabled,
+            onCommit: value => void write({ quietHoursStart: value }),
+          }),
+          h(TimeField, {
+            label: t('quietHoursEndLabel'),
+            value: typeof values.quietHoursEnd === 'string' && values.quietHoursEnd !== '' ? values.quietHoursEnd : '08:00',
+            disabled: busy || !quietHoursEnabled,
+            onCommit: value => void write({ quietHoursEnd: value }),
+          }),
+        ),
+        h('div', { style: styles.card },
+          h('div', { style: styles.label }, t('labelTones')),
+          ...TONE_FIELDS.map(entry => {
+            const current = typeof values[entry.key] === 'string' && values[entry.key] !== ''
+              ? values[entry.key]
+              : entry.fallback
+            return h('div', { key: entry.key, style: styles.fieldRow },
+              h('div', { style: styles.fieldText },
+                h('div', { style: styles.name }, t(entry.labelKey)),
+              ),
+              h('select', {
+                style: styles.select,
+                value: current,
+                disabled: busy,
+                onChange: event => void write({ [entry.key]: event.target.value }),
+              },
+                h('option', { value: 'none' }, t('toneNone')),
+                ...TONE_OPTIONS.map(tone => h('option', { key: tone, value: tone }, tone)),
+              ),
+            )
+          }),
+        ),
+        h('div', { style: styles.card },
           h('div', { style: styles.label }, t('labelThresholds')),
           h(NumberField, {
             label: t('idleSecondsLabel'),
@@ -634,6 +783,17 @@ window.__ModuleLoader__.load({
         h('div', { style: styles.hint }, t('hintBanner')),
         enabled ? null : h('div', { style: styles.hint }, t('hintMasterOff')),
         error === null ? null : h('div', { style: styles.error }, error),
+        view === null ? null : h('details', {},
+          h('summary', { style: styles.hint }, fill(t('historySummary'), { count: history.length })),
+          history.length === 0
+            ? h('div', { style: styles.hint }, t('historyEmpty'))
+            : h('div', { style: styles.historyList },
+                ...history.map((item, idx) => h('div', { key: `${item.at}-${idx}`, style: styles.historyRow },
+                  h('span', {}, `${item.kind} · ${item.label}`),
+                  h('span', { style: styles.historyMeta }, `${String(item.at ?? '').slice(11, 19)} · ${item.channel}`),
+                )),
+              ),
+        ),
         view === null ? null : h('details', {},
           h('summary', { style: styles.hint }, t('rawSummary')),
           h('pre', { style: styles.pre }, JSON.stringify(values, undefined, 2)),

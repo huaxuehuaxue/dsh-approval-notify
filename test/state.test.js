@@ -13,12 +13,13 @@ const { pluginDataDirectory, readState, resetState, statePath, trace, writeState
 
 test('reads an empty document when nothing is stored', () => {
   const state = readState()
-  assert.equal(state.version, 2)
+  assert.equal(state.version, 3)
   assert.equal(state.approvals, 0)
   assert.equal(state.questions, 0)
   assert.equal(state.finishes, 0)
   assert.equal(state.errors, 0)
   assert.equal(state.lastKind, '')
+  assert.deepEqual(state.history, [])
 })
 
 test('merges and normalizes counters and the last event', () => {
@@ -29,7 +30,7 @@ test('merges and normalizes counters and the last event', () => {
   assert.equal(state.errors, 3)
   assert.equal(state.lastKind, '完成')
   assert.equal(state.lastLabel, 'demo')
-  assert.equal(state.version, 2)
+  assert.equal(state.version, 3)
 })
 
 test('survives a corrupt document', () => {

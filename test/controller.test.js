@@ -1,0 +1,215 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createController } from '../lib/controller.js'
+import { createToolAlias, createToolDefinition } from '../lib/tool.js'
+
+function createHarness(overrides = {}) {
+  let currentNow = overrides.now ?? new Date(2026, 11, 14, 15, 0, 0).getTime()
+  const config = {
+    enabled: true,
+    approvals: true,
+    questions: true,
+    finishes: true,
+    errors: true,
+    sound: true,
+    finishQuiet: 'focused',
+    idleSeconds: 60,
+    finishCoalesceMs: 4000,
+    errorSessionQuietMinutes: 5,
+    errorGlobalWindowMinutes: 10,
+    errorGlobalMax: 3,
+    redactDetails: false,
+    clickable: true,
+    autoDismiss: true,
+    scheduled: false,
+    quietHoursEnabled: false,
+    quietHoursStart: '23:00',
+    quietHoursEnd: '08:00',
+    toneApproval: 'Hero',
+    toneQuestion: 'Ping',
+    toneFinish: 'Tink',
+    toneError: 'Basso',
+    clientLocale: 'zh',
+    status: '',
+    details: '',
+    historyJson: '[]',
+    ...overrides.config,
+  }
+  let storedState = {
+    version: 3,
+    approvals: 0,
+    questions: 0,
+    finishes: 0,
+    errors: 0,
+    lastKind: '',
+    lastAt: '',
+    lastLabel: '',
+    lastBanner: '',
+    history: [],
+  }
+  const deliveries = []
+  const dismissed = []
+  const configWrites = []
+  let frontmostApp = { bundleId: 'com.apple.Terminal', name: 'Terminal' }
+  let idle = 120
+  let authState = 'authorized'
+
+  const controller = createController({
+    read: key => config[key],
+    writeConfig: async patch => {
+      Object.assign(config, patch)
+      configWrites.push(patch)
+      return true
+    },
+    deliver: async (message, options) => {
+      const id = `notif-${deliveries.length + 1}`
+      deliveries.push({ message, options, id })
+      return {
+        ok: true,
+        banner: 'submitted',
+        sound: options.sound ? options.tone : 'off',
+        soundMode: options.sound && options.tone !== '' ? 'system' : 'off',
+        tone: options.tone,
+        channel: 'helper',
+        helper: 'ok',
+        confirmed: true,
+        identifier: id,
+      }
+    },
+    dismiss: id => {
+      dismissed.push(id)
+      return true
+    },
+    getFrontmost: async () => frontmostApp,
+    getDshIsFrontmost: async () => frontmostApp.bundleId === 'com.deepseek.dsh',
+    getIdleSeconds: async () => idle,
+    readState: () => storedState,
+    writeState: patch => {
+      storedState = { ...storedState, ...patch }
+      return storedState
+    },
+    resetState: () => {
+      storedState = {
+        version: 3,
+        approvals: 0,
+        questions: 0,
+        finishes: 0,
+        errors: 0,
+        lastKind: '',
+        lastAt: '',
+        lastLabel: '',
+        lastBanner: '',
+        history: [],
+      }
+      return storedState
+    },
+    refreshHelperAuthorization: async () => authState,
+    requestAuthorization: async () => ({ started: true, outcome: 'granted' }),
+    openNotificationSettings: async () => true,
+    guiUrl: () => 'http://127.0.0.1:4123/?token=secret',
+    isSupported: () => true,
+    helperAvailable: () => true,
+    helperAuthorization: () => authState,
+    trace: () => {},
+    bundleId: 'com.deepseek.dsh',
+    now: () => currentNow,
+  })
+
+  return {
+    controller,
+    config,
+    deliveries,
+    dismissed,
+    configWrites,
+    setNow: ms => { currentNow = ms },
+    setFrontmost: app => { frontmostApp = app },
+    setIdle: seconds => { idle = seconds },
+    getState: () => storedState,
+  }
+}
+
+test('approval announcement uses custom tone, records history, and supports auto-dismiss', async () => {
+  const h = createHarness()
+  const id = await h.controller.announceApproval({
+    callId: 'call-1',
+    toolName: 'run_command',
+    displayReason: { zh: '需要执行命令', en: 'Run shell command' },
+  })
+  assert.equal(id, 'notif-1')
+  assert.equal(h.deliveries.length, 1)
+  assert.equal(h.deliveries[0].options.tone, 'Hero')
+  assert.equal(h.getState().approvals, 1)
+  assert.equal(h.getState().history.length, 1)
+  assert.equal(h.getState().history[0].kind, '审批')
+
+  // Duplicate callId within 3s is suppressed
+  const dup = await h.controller.announceApproval({ callId: 'call-1', toolName: 'run_command' })
+  assert.equal(dup, '')
+  assert.equal(h.deliveries.length, 1)
+
+  // Dismiss helper works when autoDismiss is enabled
+  assert.equal(h.controller.dismissIfEnabled(id), true)
+  assert.deepEqual(h.dismissed, ['notif-1'])
+  h.controller.dispose()
+})
+
+test('quiet hours silence real notifications while allowing runTest()', async () => {
+  const h = createHarness({
+    now: new Date(2026, 11, 14, 23, 30, 0).getTime(),
+    config: { quietHoursEnabled: true, quietHoursStart: '23:00', quietHoursEnd: '08:00' },
+  })
+  const id = await h.controller.announceApproval({ callId: 'c-quiet', toolName: 'bash' })
+  assert.equal(id, '')
+  assert.equal(h.deliveries.length, 0)
+  assert.match(h.controller.getSnapshot().lastSkip, /23:00–08:00/)
+
+  const tested = await h.controller.runTest()
+  assert.equal(tested.ok, true)
+  assert.equal(h.deliveries.length, 1)
+  h.controller.dispose()
+})
+
+test('refresh skips self-echoed settings updates and executes resetCountersNow', async () => {
+  const h = createHarness()
+  await h.controller.refresh('activate')
+  const writesAfterActivate = h.configWrites.length
+  assert.equal(writesAfterActivate, 1)
+
+  // Self-echoed settings event with unchanged inputs is skipped
+  await h.controller.refresh('settings')
+  assert.equal(h.configWrites.length, 1)
+
+  // Arming resetCountersNow runs and zeroes counters
+  await h.controller.announceApproval({ callId: 'c-reset', toolName: 'bash' })
+  assert.equal(h.getState().approvals, 1)
+  h.config.resetCountersNow = true
+  await h.controller.refresh('settings')
+  assert.equal(h.getState().approvals, 0)
+  assert.equal(h.getState().history.length, 0)
+  assert.equal(h.config.resetCountersNow, false)
+  h.controller.dispose()
+})
+
+test('dsh_approval_notify tool returns structured status and renders text', async () => {
+  const h = createHarness({ config: { clientLocale: 'en' } })
+  const tool = createToolDefinition({
+    controller: h.controller,
+    read: key => h.config[key],
+    isSupported: () => true,
+    getFrontmost: async () => ({ bundleId: 'com.apple.Terminal', name: 'Terminal' }),
+    refreshHelperAuthorization: async () => 'authorized',
+    helperAuthorization: () => 'authorized',
+  })
+  const alias = createToolAlias(tool)
+  assert.equal(alias.name, 'approval_notify')
+
+  const result = await tool.execute({ action: 'diagnose' }, {})
+  assert.equal(result.action, 'diagnose')
+  assert.equal(result.finishQuiet, 'focused')
+  assert.equal(result.helperAuthorization, 'authorized')
+  assert.equal(result.frontmost, 'Terminal')
+  const rendered = tool.output.render({ action: 'diagnose' }, result)
+  assert.match(rendered[0].text, /policy: finish quiet=focused/)
+  assert.match(rendered[0].text, /system tone Glass/)
+  h.controller.dispose()
+})

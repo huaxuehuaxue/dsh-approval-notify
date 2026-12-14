@@ -150,6 +150,7 @@ int main(int argc, const char *argv[]) {
     NSString *url = nil;
     NSString *urlFile = nil;
     NSString *identifier = nil;
+    NSString *dismissId = nil;
     NSString *reportPath = nil;
     NSString *activateNow = nil;
     double timeout = 120.0;
@@ -165,6 +166,7 @@ int main(int argc, const char *argv[]) {
       else if ((value = valueAfter(args, &i, @"--url")) != nil) url = value;
       else if ((value = valueAfter(args, &i, @"--url-file")) != nil) urlFile = value;
       else if ((value = valueAfter(args, &i, @"--identifier")) != nil) identifier = value;
+      else if ((value = valueAfter(args, &i, @"--dismiss")) != nil) dismissId = value;
       else if ((value = valueAfter(args, &i, @"--report")) != nil) reportPath = value;
       else if ((value = valueAfter(args, &i, @"--timeout")) != nil) timeout = [value doubleValue];
       else if ([args[i] isEqualToString:@"--activate-now"]) activateNow = @"1";
@@ -191,6 +193,12 @@ int main(int argc, const char *argv[]) {
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     center.delegate = delegate;
     [center setNotificationCategories:[NSSet setWithObject:category]];
+
+    if ([dismissId length] > 0) {
+      [center removeDeliveredNotificationsWithIdentifiers:@[ dismissId ]];
+      pump(0.15);
+      return 0;
+    }
 
     if ([args containsObject:@"--status"]) {
       __block NSInteger status = -1;
