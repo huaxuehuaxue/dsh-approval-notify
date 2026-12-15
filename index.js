@@ -92,6 +92,8 @@ export const Config = z.object({
     .description('通知内容从简：不在横幅里显示工具名、提问内容或会话名。'),
   clickable: z.boolean().default(true).volatile()
     .description('横幅可点击：点击后把 DSH 切到前台，横幅显示为「DSH Notify」。'),
+  osascriptFallback: z.boolean().default(false).volatile()
+    .description('允许退回脚本编辑器兼容通道：默认关闭，避免 DSH Notify 未授权或异常时弹出「脚本编辑器」横幅（点击会误打开脚本编辑器）。'),
   autoDismiss: z.boolean().default(true).volatile()
     .description('审批或提问在 DSH 中处理完成后，自动从通知中心撤回对应的过期横幅。'),
   scheduled: z.boolean().default(false).volatile()
