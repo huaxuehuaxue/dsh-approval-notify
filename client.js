@@ -125,6 +125,17 @@ window.__ModuleLoader__.load({
       },
       busy: { opacity: 0.55, cursor: 'default' },
       error: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-state-error-primary)' },
+      feedback: {
+        fontSize: '12px',
+        lineHeight: 1.5,
+        padding: '8px 12px',
+        borderRadius: '8px',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-primary)',
+        borderLeft: '3px solid #22c55e',
+      },
+      feedbackWarn: { borderLeftColor: '#f59e0b' },
+      feedbackError: { borderLeftColor: 'var(--dsw-alias-state-error-primary)' },
       pre: {
         margin: 0,
         padding: '8px 10px',
@@ -156,6 +167,19 @@ window.__ModuleLoader__.load({
         buttonRefresh: '刷新',
         buttonReset: '清零计数',
         buttonResetConfirm: '确认清零？',
+        buttonWorking: '处理中…',
+        feedbackRefreshOk: '状态已刷新。',
+        feedbackActionDone: '已执行，结果见上方状态。',
+        feedbackTestOk: '测试通知已发送，请查看系统通知。',
+        feedbackTestFailed: '测试通知未送达：DSH Notify 通知权限未授权。请到「系统设置 → 通知 → DSH Notify」里允许后重试。',
+        feedbackDiagnoseOk: '自检通过。',
+        feedbackDiagnoseFail: '自检发现问题，详情见上方状态与提示。',
+        feedbackAuthorizeOk: '通知授权已允许，点击横幅即可切回 DSH。',
+        feedbackAuthorizeDenied: '通知授权被拒绝。请到「系统设置 → 通知 → DSH Notify」里手动允许，再点「刷新」。',
+        feedbackAuthorizePending: '授权请求已发出，等待系统确认。',
+        feedbackSettingsOk: '已打开系统通知设置。',
+        feedbackSettingsFail: '无法打开系统设置，请手动进入「系统设置 → 通知」。',
+        feedbackResetOk: '计数已清零。',
         labelFinishQuiet: '完成提醒策略',
         labelFinishQuietMode: '静音条件',
         finishQuietHint: '控制「回合完成」何时静音：不跳过、DSH 在前台时跳过，或离开键盘满空闲阈值才提醒。审批、提问和出错不受影响。',
@@ -231,6 +255,19 @@ window.__ModuleLoader__.load({
         buttonRefresh: 'Refresh',
         buttonReset: 'Reset counters',
         buttonResetConfirm: 'Confirm reset?',
+        buttonWorking: 'Working…',
+        feedbackRefreshOk: 'Status refreshed.',
+        feedbackActionDone: 'Done — see the status above.',
+        feedbackTestOk: 'Test notification sent; check your system notifications.',
+        feedbackTestFailed: 'Test notification not delivered: DSH Notify is not authorized. Allow it in System Settings → Notifications → DSH Notify and try again.',
+        feedbackDiagnoseOk: 'Self-check passed.',
+        feedbackDiagnoseFail: 'Self-check found a problem; see the status and hints above.',
+        feedbackAuthorizeOk: 'Notification permission is allowed; clicking a banner now returns to DSH.',
+        feedbackAuthorizeDenied: 'Notification permission was denied. Allow DSH Notify in System Settings → Notifications, then press Refresh.',
+        feedbackAuthorizePending: 'Authorization requested; waiting for the system to confirm.',
+        feedbackSettingsOk: 'System notification settings opened.',
+        feedbackSettingsFail: 'Could not open System Settings; open System Settings → Notifications manually.',
+        feedbackResetOk: 'Counters reset.',
         labelFinishQuiet: 'Finish reminder policy',
         labelFinishQuietMode: 'Quiet policy',
         finishQuietHint: 'Controls when turn-finished reminders stay quiet: never skip, skip while DSH is frontmost, or wait until you have been idle. Approvals, questions and errors are unaffected.',
@@ -349,22 +386,24 @@ window.__ModuleLoader__.load({
           settings = remote()?.settings
         } catch (error) {
           onError(fill(t('errorChannel'), { reason: error?.message ?? error }))
-          return
+          return false
         }
         if (settings === undefined || typeof settings.describe !== 'function') {
           onError(t('errorNoRemote'))
-          return
+          return false
         }
         try {
           const described = unwrapRemote(await settings.describe())
           const view = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
           if (view === undefined) {
             onError(fill(t('errorNoNamespace'), { ns: NS }))
-            return
+            return false
           }
           onView(view)
+          return true
         } catch (error) {
           onError(fill(t('errorRead'), { reason: error?.message ?? error }))
+          return false
         }
       }
     }
@@ -471,6 +510,8 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState(null)
       const [error, setError] = useState(null)
       const [busy, setBusy] = useState(false)
+      const [pendingAction, setPendingAction] = useState(null)
+      const [feedback, setFeedback] = useState(null)
       const [confirmReset, setConfirmReset] = useState(false)
       const [, setLocaleRevision] = useState(0)
       const mountedRef = useRef(true)
@@ -511,11 +552,64 @@ window.__ModuleLoader__.load({
 
       const refreshNow = async () => {
         setBusy(true)
+        setPendingAction('refreshNow')
+        setFeedback(null)
         try {
-          await load()
+          const loaded = await load()
+          if (loaded && mountedRef.current) {
+            setFeedback({ tone: 'ok', message: t('feedbackRefreshOk') })
+          }
         } finally {
-          if (mountedRef.current) setBusy(false)
+          if (mountedRef.current) {
+            setBusy(false)
+            setPendingAction(null)
+          }
         }
+      }
+
+      const feedbackForAction = (action, statusText) => {
+        const text = String(statusText ?? '')
+        const lower = text.toLowerCase()
+        if (action === 'testNow') {
+          const delivered = text.includes('已提交') || lower.includes('submitted')
+          if (delivered) return { tone: 'ok', message: t('feedbackTestOk') }
+          const failed = text.includes('失败') || text.includes('兼容通道')
+            || lower.includes('failed') || lower.includes('unauthorized')
+            || lower.includes('denied') || lower.includes('compatible')
+          return failed
+            ? { tone: 'warn', message: t('feedbackTestFailed') }
+            : { tone: 'ok', message: t('feedbackActionDone') }
+        }
+        if (action === 'diagnoseNow') {
+          const failed = text.includes('失败') || lower.includes('failed')
+          if (failed) return { tone: 'warn', message: t('feedbackDiagnoseFail') }
+          const passed = text.includes('通过') || lower.includes('passed')
+          return passed
+            ? { tone: 'ok', message: t('feedbackDiagnoseOk') }
+            : { tone: 'ok', message: t('feedbackActionDone') }
+        }
+        if (action === 'authorizeNow') {
+          if (text.includes('被拒绝') || lower.includes('denied')) {
+            return { tone: 'warn', message: t('feedbackAuthorizeDenied') }
+          }
+          if (text.includes('已允许') || lower.includes('allowed')) {
+            return { tone: 'ok', message: t('feedbackAuthorizeOk') }
+          }
+          if (text.includes('等待') || lower.includes('pending')) {
+            return { tone: 'ok', message: t('feedbackAuthorizePending') }
+          }
+          return { tone: 'ok', message: t('feedbackActionDone') }
+        }
+        if (action === 'openSettingsNow') {
+          const failed = text.includes('无法') || lower.includes('could not')
+          return failed
+            ? { tone: 'warn', message: t('feedbackSettingsFail') }
+            : { tone: 'ok', message: t('feedbackSettingsOk') }
+        }
+        if (action === 'resetCountersNow') {
+          return { tone: 'ok', message: t('feedbackResetOk') }
+        }
+        return { tone: 'ok', message: t('feedbackActionDone') }
       }
 
       const handleResetClick = () => {
@@ -552,8 +646,11 @@ window.__ModuleLoader__.load({
         const prevStatus = view?.value?.status
         const prevDetails = view?.value?.details
         setBusy(true)
+        setPendingAction(triggered[0] ?? null)
+        setFeedback(null)
         try {
           unwrapRemote(await settings.update(NS, patch, undefined))
+          let latestStatus = ''
           if (triggered.length > 0 && typeof settings.describe === 'function') {
             const deadline = Date.now() + (patch.authorizeNow === true ? 12000 : 6000)
             let latestView = null
@@ -571,6 +668,7 @@ window.__ModuleLoader__.load({
             if (latestView !== null) {
               setView(latestView)
               setError(null)
+              latestStatus = latestView.value?.status ?? ''
             } else {
               await load()
             }
@@ -598,6 +696,7 @@ window.__ModuleLoader__.load({
               if (nextView !== undefined) {
                 setView(nextView)
                 setError(null)
+                latestStatus = nextView.value?.status ?? ''
               } else {
                 await load()
               }
@@ -605,10 +704,20 @@ window.__ModuleLoader__.load({
               await load()
             }
           }
+          if (triggered.length > 0 && mountedRef.current) {
+            setFeedback(feedbackForAction(triggered[0], latestStatus))
+          }
         } catch (caught) {
-          if (mountedRef.current) setError(fill(t('errorWrite'), { reason: caught?.message ?? caught }))
+          if (mountedRef.current) {
+            const message = fill(t('errorWrite'), { reason: caught?.message ?? caught })
+            setError(message)
+            setFeedback({ tone: 'error', message })
+          }
         } finally {
-          if (mountedRef.current) setBusy(false)
+          if (mountedRef.current) {
+            setBusy(false)
+            setPendingAction(null)
+          }
         }
       }
 
@@ -652,33 +761,41 @@ window.__ModuleLoader__.load({
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
             onClick: () => void write({ authorizeNow: true }),
-          }, t('buttonAuthorize')),
+          }, pendingAction === 'authorizeNow' ? t('buttonWorking') : t('buttonAuthorize')),
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
             onClick: () => void write({ testNow: true }),
-          }, t('buttonTest')),
+          }, pendingAction === 'testNow' ? t('buttonWorking') : t('buttonTest')),
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
             onClick: () => void write({ diagnoseNow: true }),
-          }, t('buttonDiagnose')),
+          }, pendingAction === 'diagnoseNow' ? t('buttonWorking') : t('buttonDiagnose')),
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
             onClick: () => void write({ openSettingsNow: true }),
-          }, t('buttonSettings')),
+          }, pendingAction === 'openSettingsNow' ? t('buttonWorking') : t('buttonSettings')),
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
             onClick: () => void refreshNow(),
-          }, t('buttonRefresh')),
+          }, pendingAction === 'refreshNow' ? t('buttonWorking') : t('buttonRefresh')),
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
             onClick: handleResetClick,
-          }, confirmReset ? t('buttonResetConfirm') : t('buttonReset')),
+          }, pendingAction === 'resetCountersNow' ? t('buttonWorking') : confirmReset ? t('buttonResetConfirm') : t('buttonReset')),
         ),
+        feedback === null ? null : h('div', {
+          style: {
+            ...styles.feedback,
+            ...(feedback.tone === 'warn' ? styles.feedbackWarn : {}),
+            ...(feedback.tone === 'error' ? styles.feedbackError : {}),
+          },
+          role: feedback.tone === 'ok' ? 'status' : 'alert',
+        }, feedback.message),
         h('div', { style: styles.card },
           h('div', { style: styles.label }, t('labelMoments')),
           ...SWITCHES.map(entry => h(Switch, {

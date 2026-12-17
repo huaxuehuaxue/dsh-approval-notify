@@ -183,3 +183,14 @@ test('client.js unwraps the DSH 0.3 gateway RemoteResult for settings.describe',
 test('client.js accesses remote via ctx.get before falling back to ctx.remote', () => {
   assert.match(clientSource, /ctx\.get\('remote'\)/)
 })
+
+test('client.js shows working state and result feedback for action buttons', () => {
+  const { registeredDictionaries } = loadClientPlugin()
+  for (const lang of ['zh', 'en']) {
+    assert.ok(registeredDictionaries[lang].buttonWorking, `${lang}.buttonWorking must exist`)
+    assert.ok(registeredDictionaries[lang].feedbackTestFailed, `${lang}.feedbackTestFailed must exist`)
+    assert.ok(registeredDictionaries[lang].feedbackAuthorizeDenied, `${lang}.feedbackAuthorizeDenied must exist`)
+  }
+  assert.match(clientSource, /pendingAction === 'testNow' \? t\('buttonWorking'\)/)
+  assert.match(clientSource, /feedbackForAction\(triggered\[0\], latestStatus\)/)
+})
