@@ -203,6 +203,18 @@ test('refresh skips self-echoed settings updates and executes resetCountersNow',
   h.controller.dispose()
 })
 
+test('refresh re-probes helper authorization and rewrites status and details', async () => {
+  const h = createHarness()
+  await h.controller.refresh('activate')
+  h.config.details = 'stale details'
+  h.config.refreshNow = true
+  await h.controller.refresh('settings')
+  assert.equal(h.config.refreshNow, false)
+  assert.notEqual(h.config.details, 'stale details')
+  assert.match(h.config.details, /通知授权：已允许/u)
+  h.controller.dispose()
+})
+
 test('dsh_approval_notify tool returns structured status and renders text', async () => {
   const h = createHarness({ config: { clientLocale: 'en' } })
   const tool = createToolDefinition({

@@ -27,6 +27,7 @@ function makeReader(overrides = {}) {
     diagnoseNow: false,
     openSettingsNow: false,
     resetCountersNow: false,
+    refreshNow: false,
     status: 'old status',
     details: 'old details',
     ...overrides,
@@ -55,6 +56,8 @@ test('shouldSkipSettingsRefresh does not skip when an action is armed, an input 
     previousSignature,
     currentSignature: previousSignature,
   }), false)
+
+  assert.equal(hasPendingAction(makeReader({ refreshNow: true })), true)
 
   assert.equal(shouldSkipSettingsRefresh({
     reason: 'settings',

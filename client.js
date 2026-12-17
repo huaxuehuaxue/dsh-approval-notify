@@ -208,7 +208,7 @@ window.__ModuleLoader__.load({
         errorWindowHint: '统计全局出错上限的时间窗口。',
         errorMaxLabel: '全局窗口内最多出错提醒',
         errorMaxHint: '全局上限，防止坏任务刷屏。',
-        hintBanner: '点击切回开启时，横幅在系统里显示为「DSH Notify」；授权只在点「请求通知授权」时请求，通知不会再自己弹授权框。关闭或未授权时显示为「脚本编辑器 / Script Editor」，不能点击。收不到时先看系统设置 → 通知里对应的应用是否被静音，再看是否开着专注模式。',
+        hintBanner: '点击切回开启时，横幅由插件自带的小应用「DSH Notify」发送；它和「DeepSeek Harness」在系统通知设置里是两个不同条目，授权只在点「请求通知授权」时请求，通知不会再自己弹授权框。关闭或未授权时显示为「脚本编辑器 / Script Editor」，不能点击。收不到时先看系统设置 → 通知 → DSH Notify 是否打开，再看是否开着专注模式。',
         hintMasterOff: '总开关关着：下面的事件开关保存了也不会发通知。',
         errorChannel: '读取设置通道失败：{reason}',
         errorNoRemote: '客户端拿不到 ctx.remote.settings，页面无法读取状态；请把这条信息反馈给插件作者。',
@@ -296,7 +296,7 @@ window.__ModuleLoader__.load({
         errorWindowHint: 'Time window used for the global error reminder cap.',
         errorMaxLabel: 'Max error reminders per window',
         errorMaxHint: 'A global cap so a broken task cannot flood the notification center.',
-        hintBanner: 'With click-to-focus on, the banner is shown as "DSH Notify"; permission is requested only by Request notification permission, and a notification never opens an authorization dialog by itself. Off — or unauthorized — falls back to Script Editor, which cannot be clicked. If nothing appears, check the matching app in System Settings → Notifications and any Focus mode.',
+        hintBanner: 'With click-to-focus on, the banner is posted by the bundled "DSH Notify" helper; it is a separate entry from "DeepSeek Harness" in System Settings → Notifications. Permission is requested only by Request notification permission, and a notification never opens an authorization dialog by itself. Off — or unauthorized — falls back to Script Editor, which cannot be clicked. If nothing appears, check that DSH Notify is enabled in System Settings → Notifications and any Focus mode.',
         hintMasterOff: 'The master switch is off: event switches save, but nothing is sent.',
         errorChannel: 'Settings channel failed: {reason}',
         errorNoRemote: 'ctx.remote.settings is unavailable, so the page cannot read the status; please report this to the plugin author.',
@@ -500,7 +500,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    const ACTION_KEYS = ['authorizeNow', 'testNow', 'diagnoseNow', 'openSettingsNow', 'resetCountersNow']
+    const ACTION_KEYS = ['authorizeNow', 'testNow', 'diagnoseNow', 'openSettingsNow', 'resetCountersNow', 'refreshNow']
 
     /**
      * Notification settings page under Settings → Approval notifications (and Plugins row config).
@@ -550,26 +550,12 @@ window.__ModuleLoader__.load({
         void load()
       }, [load])
 
-      const refreshNow = async () => {
-        setBusy(true)
-        setPendingAction('refreshNow')
-        setFeedback(null)
-        try {
-          const loaded = await load()
-          if (loaded && mountedRef.current) {
-            setFeedback({ tone: 'ok', message: t('feedbackRefreshOk') })
-          }
-        } finally {
-          if (mountedRef.current) {
-            setBusy(false)
-            setPendingAction(null)
-          }
-        }
-      }
-
       const feedbackForAction = (action, statusText) => {
         const text = String(statusText ?? '')
         const lower = text.toLowerCase()
+        if (action === 'refreshNow') {
+          return { tone: 'ok', message: t('feedbackRefreshOk') }
+        }
         if (action === 'testNow') {
           const delivered = text.includes('已提交') || lower.includes('submitted')
           if (delivered) return { tone: 'ok', message: t('feedbackTestOk') }
@@ -780,7 +766,7 @@ window.__ModuleLoader__.load({
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
-            onClick: () => void refreshNow(),
+            onClick: () => void write({ refreshNow: true }),
           }, pendingAction === 'refreshNow' ? t('buttonWorking') : t('buttonRefresh')),
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
