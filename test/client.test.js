@@ -9,7 +9,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const clientSource = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
 const indexSource = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
 
-function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', initialClientLocale = 'en' } = {}) {
+function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', initialClientLocale = 'en', remoteEnvelope = true } = {}) {
   let registeredModule = null
   const registeredDictionaries = {}
   const registeredSlots = []
@@ -50,12 +50,14 @@ function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', init
   const remoteService = {
     settings: {
       async describe() {
-        return {
+        const value = {
           namespaces: [{ ns: 'approval-notify', value: { clientLocale: initialClientLocale } }],
         }
+        return remoteEnvelope ? { ok: true, value } : value
       },
       async update(...args) {
         remoteUpdates.push({ ns: args[0], patch: args[1], argCount: args.length, expectedRevision: args[2] })
+        return remoteEnvelope ? { ok: true, value: {} } : undefined
       },
     },
   }
@@ -166,6 +168,16 @@ test('client.js injects remote and remote.settings for DSH 0.3.0-rc.2+', () => {
   assert.deepEqual([...plugin.inject].sort(), ['remote', 'remote.settings', 'slots'])
   assert.match(clientSource, /settings\.update\(NS, patch, undefined\)/)
   assert.match(clientSource, /settings\.update\(NS, \{ clientLocale: next \}, undefined\)/)
+})
+
+test('client.js unwraps the DSH 0.3 gateway RemoteResult for settings.describe', async () => {
+  const wrapped = loadClientPlugin({ documentLang: 'zh-CN', initialClientLocale: 'zh' })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(wrapped.remoteUpdates, [])
+
+  const raw = loadClientPlugin({ documentLang: 'zh-CN', initialClientLocale: 'zh', remoteEnvelope: false })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(raw.remoteUpdates, [])
 })
 
 test('client.js accesses remote via ctx.get before falling back to ctx.remote', () => {

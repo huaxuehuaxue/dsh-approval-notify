@@ -8,6 +8,25 @@ window.__ModuleLoader__.load({
     /** Profile entry id of this plugin, the settings namespace. */
     const NS = 'approval-notify'
 
+    /**
+     * Unwrap the DSH 0.3 gateway RemoteResult (`{ ok, value }` / `{ ok, error }`).
+     * Older hosts and test doubles may return the raw value instead.
+     * @param {unknown} result - value returned by a remote settings call.
+     * @returns {unknown} the value, or the raw result when it is not a RemoteResult.
+     */
+    function unwrapRemote(result) {
+      if (result !== null && typeof result === 'object' && typeof result.ok === 'boolean') {
+        if (!result.ok) {
+          const error = result.error
+          throw error instanceof Error
+            ? error
+            : new Error(typeof error?.message === 'string' ? error.message : String(error ?? 'remote call failed'))
+        }
+        if ('value' in result) return result.value
+      }
+      return result
+    }
+
     const styles = {
       wrap: { display: 'flex', flexDirection: 'column', gap: '14px', padding: '4px 2px', maxWidth: '760px' },
       card: {
@@ -337,7 +356,7 @@ window.__ModuleLoader__.load({
           return
         }
         try {
-          const described = await settings.describe()
+          const described = unwrapRemote(await settings.describe())
           const view = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
           if (view === undefined) {
             onError(fill(t('errorNoNamespace'), { ns: NS }))
@@ -534,14 +553,14 @@ window.__ModuleLoader__.load({
         const prevDetails = view?.value?.details
         setBusy(true)
         try {
-          await settings.update(NS, patch, undefined)
+          unwrapRemote(await settings.update(NS, patch, undefined))
           if (triggered.length > 0 && typeof settings.describe === 'function') {
             const deadline = Date.now() + (patch.authorizeNow === true ? 12000 : 6000)
             let latestView = null
             while (mountedRef.current && Date.now() < deadline) {
               await new Promise(resolve => setTimeout(resolve, 400))
               if (!mountedRef.current) return
-              const described = await settings.describe()
+              const described = unwrapRemote(await settings.describe())
               const nextView = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
               if (nextView !== undefined) {
                 latestView = nextView
@@ -872,9 +891,9 @@ window.__ModuleLoader__.load({
               || '',
             )
             const next = language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
-            const described = await settings.describe()
+            const described = unwrapRemote(await settings.describe())
             const current = (described?.namespaces ?? []).find(entry => entry?.ns === NS)?.value?.clientLocale
-            if (current !== next) await settings.update(NS, { clientLocale: next }, undefined)
+            if (current !== next) unwrapRemote(await settings.update(NS, { clientLocale: next }, undefined))
           } catch {}
         }
         reportLocale()
