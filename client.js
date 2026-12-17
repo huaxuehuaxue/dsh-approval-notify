@@ -534,7 +534,7 @@ window.__ModuleLoader__.load({
         const prevDetails = view?.value?.details
         setBusy(true)
         try {
-          await settings.update(NS, patch)
+          await settings.update(NS, patch, undefined)
           if (triggered.length > 0 && typeof settings.describe === 'function') {
             const deadline = Date.now() + (patch.authorizeNow === true ? 12000 : 6000)
             let latestView = null
@@ -807,7 +807,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'remote', 'remote.settings'],
       apply(ctx) {
         // `ctx.remote` is a service property and throws unless injected; the
         // optional `ctx.get` route is the only safe way to read it from a
@@ -874,7 +874,7 @@ window.__ModuleLoader__.load({
             const next = language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
             const described = await settings.describe()
             const current = (described?.namespaces ?? []).find(entry => entry?.ns === NS)?.value?.clientLocale
-            if (current !== next) await settings.update(NS, { clientLocale: next })
+            if (current !== next) await settings.update(NS, { clientLocale: next }, undefined)
           } catch {}
         }
         reportLocale()

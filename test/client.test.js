@@ -54,8 +54,8 @@ function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', init
           namespaces: [{ ns: 'approval-notify', value: { clientLocale: initialClientLocale } }],
         }
       },
-      async update(ns, patch) {
-        remoteUpdates.push({ ns, patch })
+      async update(...args) {
+        remoteUpdates.push({ ns: args[0], patch: args[1], argCount: args.length, expectedRevision: args[2] })
       },
     },
   }
@@ -94,7 +94,7 @@ function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', init
   }
 
   plugin.apply(ctx)
-  return { registeredDictionaries, registeredSlots, remoteUpdates }
+  return { plugin, registeredDictionaries, registeredSlots, remoteUpdates }
 }
 
 function collectElements(node, out = []) {
@@ -156,8 +156,16 @@ test('client.js falls back to navigator.language when document.documentElement.l
   })
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.deepEqual(JSON.parse(JSON.stringify(remoteUpdates)), [
-    { ns: 'approval-notify', patch: { clientLocale: 'zh' } },
+    { ns: 'approval-notify', patch: { clientLocale: 'zh' }, argCount: 3 },
   ])
+  assert.equal(remoteUpdates[0].expectedRevision, undefined)
+})
+
+test('client.js injects remote and remote.settings for DSH 0.3.0-rc.2+', () => {
+  const { plugin } = loadClientPlugin()
+  assert.deepEqual([...plugin.inject].sort(), ['remote', 'remote.settings', 'slots'])
+  assert.match(clientSource, /settings\.update\(NS, patch, undefined\)/)
+  assert.match(clientSource, /settings\.update\(NS, \{ clientLocale: next \}, undefined\)/)
 })
 
 test('client.js accesses remote via ctx.get before falling back to ctx.remote', () => {

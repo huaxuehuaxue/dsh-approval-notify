@@ -153,6 +153,19 @@ test('approval announcement uses custom tone, records history, and supports auto
   h.controller.dispose()
 })
 
+test('question announcements dedupe by timed-question timeout id as well as wait callId', async () => {
+  const h = createHarness()
+  const question = { questions: [{ question: 'Continue?', header: 'Confirm' }] }
+  const first = await h.controller.announceQuestion({ ...question, timeout: { id: 'timeout-1' } })
+  assert.equal(first, 'notif-1')
+  const dup = await h.controller.announceQuestion({ ...question, timeout: { id: 'timeout-1' } })
+  assert.equal(dup, '')
+  assert.equal(h.deliveries.length, 1)
+  const second = await h.controller.announceQuestion({ ...question, timeout: { id: 'timeout-2' } })
+  assert.equal(second, 'notif-2')
+  h.controller.dispose()
+})
+
 test('quiet hours silence real notifications while allowing runTest()', async () => {
   const h = createHarness({
     now: new Date(2026, 11, 14, 23, 30, 0).getTime(),
